@@ -143,5 +143,45 @@ check("turn limited", flight.turn(350, 20, 45, 0.1) == (350 + 4.5) % 360 and fli
 check("zoom by speed", math.abs(flight.zoom(40, 35, 15, 8, 17) - flight.zoom(400, 35, 15, 8, 17) - math.log(10, 2)) < 1e-9)
 
 
+-- The search box: rows use its width, and a station query splits into
+-- stations and one row for everything else.
+local entry = require "plugin.directions.entry"
+local fmt = require "ttymap.fmt"
+check("box cols 240", entry.label_cols(240) == 139, entry.label_cols(240))
+check("box cols 80", entry.label_cols(80) == 32, entry.label_cols(80))
+local long = "東京駅(改札外), Marunouchi 1, Marunouchi, Chiyoda, Tokyo, 100-0005, Japan"
+local l32 = entry.label(long, 32)
+check("label fits", fmt.width(l32) <= 32, l32)
+check("label keeps address", l32:find("Marunouchi 1", 1, true) ~= nil, l32)
+check("label drops postcode", not entry.label(long, 200):find("100-0005", 1, true), entry.label(long, 200))
+check("label whole when room", entry.label(long, 200) == "東京駅(改札外), Marunouchi 1, Marunouchi, Chiyoda, Tokyo, Japan",
+    entry.label(long, 200))
+local it = entry.item({ name = long, lon = 139.767, lat = 35.681, kind = "footway" }, 80, { lon = 139.767, lat = 35.681 })
+check("row fits with kind", fmt.width(it.label) + 2 + fmt.width(it.kind) <= 32 and it.kind == "footway", it.label)
+check("narrow", #entry.narrow({ { name = "Yurakucho" }, { name = "Tokyo" } }, "YURA") == 1)
+
+do
+    local out, found, all = rows("tokyo-ja")
+    local stations, rest = entry.split(out, all, { { name = "東京駅", kind = "entrance" } })
+    check("split stations only", #stations > 0 and (function()
+        for _, c in ipairs(stations) do if c.kind ~= "station" then return false end end
+        return true end)(), #stations)
+    local seen = {}
+    for _, c in ipairs(rest) do seen[c] = true end
+    local missing = 0
+    for _, c in ipairs(all) do
+        local shown = false
+        for _, s in ipairs(stations) do if s.src == c then shown = true end end
+        if not shown and not seen[c] then missing = missing + 1 end
+    end
+    check("split loses nothing", missing == 0, missing)
+    check("split first is the station", stations[1].short == "Tōkyō Station", stations[1].short)
+end
+do
+    local out = rows("museum-en")
+    check("no split without a station", entry.split(out, nil, {}) == nil)
+end
+
+
 print(string.format("%d passed, %d failed", passed, failed))
 os.exit(failed == 0 and 0 or 1)

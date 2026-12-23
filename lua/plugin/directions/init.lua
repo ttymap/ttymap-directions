@@ -1,10 +1,10 @@
 -- directions — the way from one place to another: the route as a line
 -- on the map, flat and 3D, its distance and time, and the list of
--- turns. One window: From, To, By, then the turns. Routes come from
--- OSRM (FOSSGIS by default), one request per route asked for.
+-- turns. The ends are entered in ttymap's own search box; a window at
+-- the side shows the route once there is one. Routes come from OSRM
+-- (FOSSGIS by default), one request per route asked for.
 
 local options = require "ttymap.options"
-local places = require "plugin.directions.places"
 local location = require "ttymap.location"
 local attribution = require "ttymap.attribution"
 local geo = require "ttymap.geo"
@@ -13,38 +13,44 @@ local window = require "ttymap.window"
 local osrm = require "plugin.directions.osrm"
 local line = require "plugin.directions.line"
 local flight = require "plugin.directions.flight"
+local entry = require "plugin.directions.entry"
 
 local M = {}
 
 local PROFILE_WORD = { car = "by car", bike = "by bicycle", foot = "on foot" }
+local PROFILE_NAME = { car = "car", bike = "bicycle", foot = "foot" }
 local CREDIT = "Directions: OSRM by FOSSGIS, © OpenStreetMap contributors"
 local FIX = "Wrong? openstreetmap.org/fixthemap"
-local FROM, TO, BY = 1, 2, 3
+local RECENT = 8
 
 local settings
 local win, tick, marks, credit, follower
-local fields = { { label = "From" }, { label = "To" } }
+local ends = { from = nil, to = nil }  -- { name, lon, lat } each
 local profile = 1
-local sel = FROM
-local cand = nil          -- { field, list, sel, job, query }
+local step = 0            -- the selected turn in the window, 0 for none
+local boxing = false      -- the search box is open
+local recent = {}         -- places chosen this session, newest first
 local route = nil         -- osrm.parse's, with lod, cum, box, profile
 local job = nil           -- { job, url, dest } while a route is fetched
 local status = nil        -- a quiet line: why there is no route
 local labels = {}         -- the last frame's names, for searching the view
+local map_cols = 80       -- the map's width, as the last frame had it
+local center_name = nil   -- the place at the map's center, from the tiles
 local win_width = 40      -- the window's width inside, as items() last got it
 local want_fit = false
 local last_request = { now = -math.huge, os = 0 }
 local waiting = nil       -- a request held back by the rate limit
 local memo, memo_order = {}, {}
+local open_window, stop_flight
 
 ------------------------------------------------------------
--- The tick: only while the window is open, a request is in flight,
--- or a route is shown.
+-- The tick: only while the box or the window is open, a request is
+-- in flight, or a route is shown.
 ------------------------------------------------------------
 local on_tick
 
 local function needed()
-    return win ~= nil or job ~= nil or waiting ~= nil or (cand and cand.job) or route ~= nil
+    return win ~= nil or boxing or job ~= nil or waiting ~= nil or route ~= nil
 end
 
 local function update_tick()
@@ -57,83 +63,9 @@ local function update_tick()
 end
 
 ------------------------------------------------------------
--- Places
-------------------------------------------------------------
-local function quick_choices()
-    local out = {}
-    local cam = ttymap.map.camera()
-    out[#out + 1] = { name = "Map center", lon = cam.lon, lat = cam.lat, kind = "here", quick = true }
-    local saved = location.cached()
-    if saved then
-        out[#out + 1] = { name = "Saved location", lon = saved.lon, lat = saved.lat, kind = "saved", quick = true }
-    end
-    return out
-end
-
-local function fold(s)
-    return (s:gsub("[A-Z]", function(c) return string.char(c:byte() + 32) end))
-end
-
--- The names on screen that contain `q`, as `/` finds them.
-local function on_screen(q)
-    local out, seen, fq = {}, {}, fold(q)
-    for _, l in ipairs(labels) do
-        if fold(l.text):find(fq, 1, true) and not seen[l.text] then
-            seen[l.text] = true
-            out[#out + 1] = { name = l.text, lon = l.lon, lat = l.lat, kind = "in view" }
-        end
-    end
-    return out
-end
-
-local function search(field)
-    local q = (fields[field].text or ""):match("^%s*(.-)%s*$")
-    if q == "" then
-        cand = { field = field, list = quick_choices(), sel = 1 }
-    else
-        cand = { field = field, list = on_screen(q), sel = 1, query = q,
-                 job = places.start(q, ttymap.map.camera()) }
-    end
-    update_tick()
-end
-
-local function drain_search()
-    if not (cand and cand.job) then return end
-    local found, all = cand.job:try_take()
-    if not found and not all then return end
-    cand.job = nil
-    if not found then
-        cand.err = "search failed: " .. tostring(all)
-    else
-        local on = cand.list
-        if places.station_like(cand.query) then
-            -- The stations found first; what the map shows by that name may be an exit.
-            local list, k = {}, 1
-            while found[k] and found[k].kind == "station" do list[#list + 1] = found[k]; k = k + 1 end
-            for _, c in ipairs(on) do list[#list + 1] = c end
-            for j = k, #found do list[#list + 1] = found[j] end
-            cand.list = list
-        else
-            for _, c in ipairs(found) do cand.list[#cand.list + 1] = c end
-        end
-        -- Folded stations stay reachable: the last row lists every hit.
-        if type(all) == "table" and #all > #found then
-            local list = {}
-            for _, c in ipairs(on) do list[#list + 1] = c end
-            for _, c in ipairs(all) do list[#list + 1] = c end
-            cand.list[#cand.list + 1] = { name = string.format("Show all %d places", #list),
-                all = list, kind = "" }
-        end
-        if #cand.list == 0 then cand.err = "nothing found for " .. cand.query end
-    end
-end
-
-------------------------------------------------------------
 -- Routes
 ------------------------------------------------------------
 local function profile_name() return osrm.PROFILES[profile] end
-
-local stop_flight  -- defined with the flight below
 
 local function clear_route()
     route, status = nil, nil
@@ -159,6 +91,14 @@ local function show(r, dest_name)
     })
     if not credit then credit = attribution.add(CREDIT) end
     want_fit = true
+    step = 0
+    if not follower and not win then open_window() end
+end
+
+-- Why there is no route: in the window when it is open, else a notice.
+local function fail(why)
+    status = why
+    if not win then ttymap.notify(why, { level = "warn" }) end
 end
 
 local function remember(url, value)
@@ -184,13 +124,13 @@ local function may_send()
 end
 
 local function request()
-    local a, b = fields[FROM].place, fields[TO].place
+    local a, b = ends.from, ends.to
     clear_route()
     if not (a and b) then update_tick(); return end
     local url = osrm.url(settings.url, profile_name(), a, b)
     local hit = memo[url]
     if hit then
-        if hit.route then show(hit.route, b.name) else status = hit.err end
+        if hit.route then show(hit.route, b.name) else fail(hit.err) end
     elseif may_send() then
         send(url, b.name)
     else
@@ -213,12 +153,12 @@ local function drain_route()
         -- OSRM answers NoRoute and NoSegment with HTTP 400, and the
         -- fetch drops the body that says which.
         if err:match("^http 400") then
-            status = "No route between these places."
-            remember(url, { err = status })
+            remember(url, { err = "No route between these places." })
+            fail("No route between these places.")
         elseif err:match("^http") then
-            status = "The routing service refused: " .. err .. "."
+            fail("The routing service refused: " .. err .. ".")
         else
-            status = "No answer from the routing service (" .. err .. ")."
+            fail("No answer from the routing service (" .. err .. ").")
         end
         return
     end
@@ -229,8 +169,8 @@ local function drain_route()
         remember(url, { route = r })
         show(r, dest)
     else
-        status = "No route: " .. tostring(why) .. "."
-        remember(url, { err = status })
+        remember(url, { err = "No route: " .. tostring(why) .. "." })
+        fail("No route: " .. tostring(why) .. ".")
     end
 end
 
@@ -349,14 +289,17 @@ local function draw(frame)
             end
         end
     end
-    local i = sel - BY
-    local s = win and route.steps[i]
+    local s = win and route.steps[step]
     if s then frame:point(s.lon, s.lat, "◉", "accent") end
 end
 
 function on_tick(frame)
-    if win then labels = frame:labels() end
-    drain_search()
+    map_cols = frame:area_width()
+    if boxing then
+        labels = frame:labels()
+        local cam = frame:camera()
+        center_name = frame:place(cam.lon, cam.lat)
+    end
     drain_route()
     if route then
         if want_fit then want_fit = false; fit(frame) end
@@ -368,7 +311,6 @@ end
 ------------------------------------------------------------
 -- Flying along the route
 ------------------------------------------------------------
-local open_window  -- defined with the window below
 local flying = nil  -- { stop_key, reopen } while a flight runs
 
 -- After the flight, or once the user takes the camera: the window comes
@@ -381,7 +323,7 @@ local function landed()
     if reopen and not win then open_window() end
 end
 
-function stop_flight()
+stop_flight = function()
     if follower then
         local f = follower
         follower = nil
@@ -404,7 +346,7 @@ local function fly_along()
     end })
     follower = f
     flying = { reopen = win ~= nil }
-    if win then win:close(); win = nil; cand = nil end
+    if win then win:close(); win = nil end
     local ok, key = pcall(ttymap.register_keybind, { id = "directions_stop", key = "Esc",
         label = "Stop flying the route", invoke = stop_flight })
     if ok then flying.stop_key = key end
@@ -434,263 +376,296 @@ local function fly_along()
 end
 
 ------------------------------------------------------------
--- The window
+-- The ends, in ttymap's search box
+------------------------------------------------------------
+local function same(a, b)
+    return a and b and a.name == b.name and math.abs(a.lon - b.lon) < 1e-6 and math.abs(a.lat - b.lat) < 1e-6
+end
+
+local function remember_place(p)
+    for i = #recent, 1, -1 do
+        if same(recent[i], p) then table.remove(recent, i) end
+    end
+    table.insert(recent, 1, { name = p.name, lon = p.lon, lat = p.lat, kind = "recent" })
+    while #recent > RECENT do table.remove(recent) end
+end
+
+local function quick()
+    local out = {}
+    local cam = ttymap.map.camera()
+    out[#out + 1] = { name = center_name and ("Map center, " .. center_name) or "Map center",
+        short = "Map center", lon = cam.lon, lat = cam.lat, kind = "center" }
+    local saved = location.cached()
+    if saved then
+        out[#out + 1] = { name = "Saved location", lon = saved.lon, lat = saved.lat, kind = "saved" }
+    end
+    for _, p in ipairs(recent) do out[#out + 1] = p end
+    return out
+end
+
+local function fold(s)
+    return (s:gsub("[A-Z]", function(c) return string.char(c:byte() + 32) end))
+end
+
+-- The names on screen that contain `q`, as `/` finds them.
+local function on_screen(q)
+    local out, seen, fq = {}, {}, fold(q)
+    for _, l in ipairs(labels) do
+        if fold(l.text):find(fq, 1, true) and not seen[l.text] then
+            seen[l.text] = true
+            out[#out + 1] = { name = l.text, lon = l.lon, lat = l.lat, kind = l.kind or "in view" }
+        end
+    end
+    return out
+end
+
+-- "Tokyo Skytree, 2, Oshiage 1, ..." is "Tokyo Skytree".
+local function short(c)
+    local n = c.short or c.name
+    return n:match("^([^,;]+)") or n
+end
+
+local function place_of(c)
+    return { name = short(c), lon = c.lon, lat = c.lat }
+end
+
+local function request_route()
+    step = 0
+    M.request()
+end
+
+-- The box for `label`: `pick(place)` and `back()` give its next action.
+local function box(label, pick, back)
+    return entry.typing({
+        label = label,
+        quick = quick,
+        screen = on_screen,
+        cols = function() return map_cols end,
+        center = function() return ttymap.map.camera() end,
+        pick = function(c) return pick(place_of(c)) end,
+        back = back,
+    })
+end
+
+local function closed()
+    boxing = false
+    update_tick()
+end
+
+-- The box goes away with Enter or Esc on any path: `done` marks it so.
+local function finish(action)
+    if action == nil or action.close then closed() end
+    return action
+end
+
+-- From, then To, then the route. Esc in To goes back to From; Esc in
+-- From leaves everything as it was.
+local function ask_both()
+    local from
+    local ask_from
+    local function ask_to()
+        return box("To", function(p)
+            ends.from, ends.to = from, p
+            remember_place(from)
+            remember_place(p)
+            request_route()
+            return finish(nil)
+        end, function() return { switch = ask_from() } end)
+    end
+    ask_from = function()
+        return box("From", function(p)
+            from = p
+            return { switch = ask_to() }
+        end, function() return finish(nil) end)
+    end
+    return ask_from()
+end
+
+-- One end only, from the window.
+local function ask_one(which)
+    return box(which == "from" and "From" or "To", function(p)
+        ends[which] = p
+        remember_place(p)
+        if ends.from and ends.to then request_route() end
+        return finish(nil)
+    end, function() return finish(nil) end)
+end
+
+local function open_box(spec)
+    boxing = true
+    update_tick()
+    ttymap.palette.open(spec)
+end
+
+------------------------------------------------------------
+-- The window: only with a route
 ------------------------------------------------------------
 local function span(text, style) return { text = text, style = style } end
 
-local function field_line(i)
-    local f = fields[i]
-    local editing = sel == i
-    local text = f.text or ""
-    local shown = text ~= "" and text or (editing and "" or "—")
-    local spans = { span(string.format("%-5s ", f.label), "muted"),
-                    span(shown, f.place and "accent" or "body") }
-    if editing then spans[#spans + 1] = span("▏", "accent") end
-    return { spans }
+local cut = entry.cut
+
+local function end_line(label, p, width)
+    return { { span(string.format("%-5s ", label), "muted"),
+               span(cut(p and p.name or "—", math.max(4, width - 6)), "body") } }
 end
 
 local function by_line()
     local spans = { span("By    ", "muted") }
     for i, p in ipairs(osrm.PROFILES) do
-        local name = ({ car = "car", bike = "bicycle", foot = "foot" })[p]
-        spans[#spans + 1] = span(i == profile and ("[" .. name .. "]") or (" " .. name .. " "),
-            i == profile and "accent" or "muted")
+        if i > 1 then spans[#spans + 1] = span(" · ", "muted") end
+        spans[#spans + 1] = span(PROFILE_NAME[p], i == profile and "accent" or "muted")
     end
     return { spans }
 end
 
--- `s` cut to `cols` display columns, with "…" when cut.
-local function cut(s, cols)
-    if fmt.width(s) <= cols then return s end
-    local out = ""
-    for _, c in utf8.codes(s) do
-        local ch = utf8.char(c)
-        if fmt.width(out .. ch) > cols - 1 then break end
-        out = out .. ch
-    end
-    return out .. "…"
-end
+local KEYS = "f From  t To  m mode  s swap  p fly  j/k turns  q close"
 
-local function candidate_items(items, width)
-    if cand.err and #cand.list == 0 then
-        items[#items + 1] = { { span("  " .. cand.err, "muted") } }
-    end
-    for i, c in ipairs(cand.list) do
-        local mark = i == cand.sel and "› " or "  "
-        local kind = c.kind and ("  " .. c.kind .. (c.more and (" +" .. c.more) or "")) or ""
-        local name = cut(c.name, math.max(8, width - 2 - fmt.width(kind)))
-        items[#items + 1] = { { span(mark .. name, i == cand.sel and "highlight" or "body"),
-                                span(kind, "muted") } }
-    end
-    if cand.job then items[#items + 1] = { { span("  searching…", "muted") } } end
-    if not cand.job and #cand.list > 0 then
-        items[#items + 1] = { { span("  Enter take it   Esc back", "muted") } }
-    end
-end
-
-local function route_items(items, width)
-    if job or waiting then
-        items[#items + 1] = { { span("Finding the way…", "muted") } }
-        return
-    end
-    if status then
-        items[#items + 1] = { { span(status, "muted") } }
-        return
-    end
-    if not route then
-        local hint = fields[FROM].place and fields[TO].place and "" or "Type a place and press Enter."
-        if hint ~= "" then items[#items + 1] = { { span(hint, "muted") } } end
-        return
-    end
-    items[#items + 1] = { { span(osrm.distance(route.distance), "accent"),
-                            span("  " .. osrm.duration(route.duration), "accent"),
-                            span("  " .. PROFILE_WORD[route.profile], "muted") } }
-    local avail = math.max(10, width - 11)
-    for _, s in ipairs(route.steps) do
-        local dist = s.distance > 0 and osrm.distance(s.distance) or ""
-        local lines = fmt.wrap(s.text, avail, 3)
-        local item = { { span(s.arrow, "accent"), span(string.format(" %7s  ", dist), "muted"),
-                         span(lines[1] or "", "body") } }
-        for j = 2, #lines do item[j] = { span(string.rep(" ", 11) .. lines[j], "body") } end
-        items[#items + 1] = item
-    end
-    items[#items + 1] = { { span(FIX, "muted") } }
-end
-
--- Rows: From, To, By, then the candidates or the summary and the turns.
-local cache = { key = nil, items = nil }
+-- Rows: From, To, By, the keys, the summary, the turns. `first` is the
+-- row of the first turn.
+local cache = { key = nil, items = nil, first = 0 }
 
 local function build_items(width)
-    local c = cand
-    local key = table.concat({ width, sel, profile, tostring(route), tostring(status),
-        tostring(job), tostring(waiting), fields[FROM].text or "", fields[TO].text or "",
-        tostring(fields[FROM].place), tostring(fields[TO].place), tostring(c),
-        c and c.sel or 0, c and #c.list or 0, tostring(c and c.job), tostring(c and c.err) }, "|")
+    local key = table.concat({ width, step, profile, tostring(route), tostring(status), tostring(job),
+        tostring(waiting), tostring(ends.from), tostring(ends.to) }, "|")
     if cache.key == key then return cache.items end
-    local items = { field_line(FROM), field_line(TO), by_line() }
-    if cand then candidate_items(items, width) else route_items(items, width) end
-    cache.key, cache.items = key, items
+    local items = { end_line("From", ends.from, width), end_line("To", ends.to, width), by_line() }
+    local keys = {}
+    for _, l in ipairs(fmt.wrap(KEYS, width, 3)) do keys[#keys + 1] = { span(l, "muted") } end
+    items[#items + 1] = keys
+    local first = 0
+    if job or waiting then
+        items[#items + 1] = { { span("Finding the way…", "muted") } }
+    elseif status then
+        for _, l in ipairs(fmt.wrap(status, width, 3)) do items[#items + 1] = { { span(l, "muted") } } end
+    elseif route then
+        items[#items + 1] = { { span(osrm.distance(route.distance), "accent"),
+                                span("  " .. osrm.duration(route.duration), "accent"),
+                                span("  " .. PROFILE_WORD[route.profile], "muted") } }
+        first = #items + 1
+        local avail = math.max(10, width - 11)
+        for _, s in ipairs(route.steps) do
+            local dist = s.distance > 0 and osrm.distance(s.distance) or ""
+            local lines = fmt.wrap(s.text, avail, 3)
+            local item = { { span(s.arrow, "accent"), span(string.format(" %7s  ", dist), "muted"),
+                             span(lines[1] or "", "body") } }
+            for j = 2, #lines do item[j] = { span(string.rep(" ", 11) .. lines[j], "body") } end
+            items[#items + 1] = item
+        end
+        items[#items + 1] = { { span(FIX, "muted") } }
+    end
+    cache.key, cache.items, cache.first = key, items, first
     return items
 end
 
-local function selected_row()
-    if cand then return BY + cand.sel end
-    if sel > BY and route then return BY + 1 + (sel - BY) end
-    return sel
-end
-
-local function edit(i, text)
-    fields[i].text, fields[i].place = text, nil
-    cand = nil
-    if route or status or job then clear_route() end
-end
-
--- "Tokyo Skytree, 2, Oshiage 1, ..." is "Tokyo Skytree".
-local function short(name)
-    return name:match("^([^,;]+)") or name
-end
-
-local function pick(c)
-    if c.all then
-        cand.list, cand.sel = c.all, 1
-        return
-    end
-    local i = cand.field
-    local name = c.short or short(c.name)
-    fields[i].text, fields[i].place = name, { lon = c.lon, lat = c.lat, name = name }
-    cand = nil
-    if fields[FROM].place and fields[TO].place then
-        sel = BY
-        request()
-    else
-        sel = fields[FROM].place and TO or FROM
-    end
-end
-
 local function move(dir)
-    local last = BY + (route and #route.steps or 0)
-    sel = math.max(FROM, math.min(last, sel + dir))
-    if sel > BY then go_to_step(sel - BY) end
+    if not route then return end
+    step = math.max(1, math.min(#route.steps, step + dir))
+    go_to_step(step)
 end
 
 local function set_profile(dir)
     profile = (profile - 1 + dir) % #osrm.PROFILES + 1
-    if fields[FROM].place and fields[TO].place then request() end
+    if ends.from and ends.to then request_route() end
+end
+
+local function swap()
+    ends.from, ends.to = ends.to, ends.from
+    if ends.from and ends.to then request_route() end
 end
 
 local function close_window()
     if win then win:close() end
-    win, cand = nil, nil
-    labels = {}
+    win = nil
     update_tick()
 end
 
 local function clear_all()
     clear_route()
-    fields[FROM].text, fields[FROM].place = nil, nil
-    fields[TO].text, fields[TO].place = nil, nil
-    cand, sel = nil, FROM
-    update_tick()
+    ends.from, ends.to = nil, nil
+    step = 0
+    close_window()
 end
 
 local function handle_key(key)
     local char = key.code == "Char" and not key.ctrl and not key.alt and key.char
     if key.ctrl and key.char == "x" then clear_all(); return end
     if key.code == "Left" then set_profile(-1); return end
-    if key.code == "Right" then set_profile(1); return end
-    if cand then
-        if window.up_pressed(key) then cand.sel = window.cycle(cand.sel, #cand.list, -1)
-        elseif window.down_pressed(key) then cand.sel = window.cycle(cand.sel, #cand.list, 1)
-        elseif key.code == "Enter" then if cand.list[cand.sel] then pick(cand.list[cand.sel]) end
-        elseif key.code == "Esc" then cand = nil
-        elseif sel <= TO and (char or key.code == "Backspace") then cand = nil; return handle_key(key)
-        end
-        return
-    end
-    if key.code == "Tab" then sel = sel == FROM and TO or FROM; return end
-    if key.code == "BackTab" then sel = sel == TO and FROM or TO; return end
-    if window.up_pressed(key) then move(-1); return end
-    if window.down_pressed(key) then move(1); return end
-    if sel <= TO then
-        local text = fields[sel].text or ""
-        if key.code == "Enter" then search(sel)
-        elseif key.code == "Esc" then close_window()
-        elseif key.code == "Backspace" then
-            local at = utf8.offset(text, -1)
-            if at then edit(sel, text:sub(1, at - 1)) end
-        elseif key.ctrl and key.char == "u" then edit(sel, "")
-        elseif char then
-            edit(sel, (fields[sel].place and "" or text) .. char)
-        else
-            return { ignore = true }
-        end
-        return
-    end
-    if key.code == "Enter" and sel > BY then
-        local s = route and route.steps[sel - BY]
+    if key.code == "Right" or char == "m" then set_profile(1); return end
+    if window.up_pressed(key) or char == "k" then move(-1); return end
+    if window.down_pressed(key) or char == "j" then move(1); return end
+    if key.code == "Enter" then
+        local s = route and route.steps[step]
         if s then ttymap.map.fly({ lon = s.lon, lat = s.lat, zoom = 17 }, { duration = 0.5 }) end
-    elseif char == "j" then move(1)
-    elseif char == "k" then move(-1)
+    elseif char == "f" then open_box(ask_one("from"))
+    elseif char == "t" then open_box(ask_one("to"))
+    elseif char == "s" then swap()
     elseif char == "p" then fly_along()
-    elseif char == "f" or char == "t" then sel = char == "f" and FROM or TO
     elseif window.is_close_key(key) then close_window()
     else
         return { ignore = true }
     end
 end
 
-local function open()
-    if flying then
-        local had = flying.reopen
-        stop_flight()
-        if had then return end
-    end
-    if win then
-        if not win:show() then close_window() end
-        return
-    end
+open_window = function()
+    if win then return end
     win = ttymap.window.open({
         name = "directions",
         place = "right",
         keys = {
-            { key = "Enter", label = "search the field / take a place / go to the turn" },
-            { key = "Tab", label = "From / To" },
-            { key = "← →", label = "car, bicycle or foot" },
-            { key = "C-n/C-p j/k", label = "move through the turns" },
+            { key = "f / t", label = "change From / To" },
+            { key = "m, ← →", label = "car, bicycle or foot" },
+            { key = "s", label = "swap From and To" },
+            { key = "j/k, ↑ ↓", label = "move through the turns" },
+            { key = "Enter", label = "go close to the turn" },
             { key = "p", label = "fly along the route (3D)" },
             { key = "C-x", label = "clear the route" },
             { key = "q / Esc", label = "close (the route stays)" },
         },
         items = function(width) win_width = width; return build_items(width) end,
-        selected = function() return selected_row() end,
+        selected = function()
+            if step > 0 and cache.first > 0 then return cache.first + step - 1 end
+            return nil
+        end,
         handle_key = handle_key,
     })
     update_tick()
 end
 
+-- `D`: the box for From, then To. During a flight it only stops it.
+local function directions()
+    if flying then stop_flight(); return end
+    open_box(ask_both())
+end
+
+-- "Show the route": the window again after it was closed.
+local function show_route()
+    if route or status then open_window() else directions() end
+end
+
 --- Set both ends and the profile at once and ask for the route, for
 --- scripts: `place` is `{ name, lon, lat }`.
 function M.route(from, to, by)
-    for i, p in ipairs({ from, to }) do
-        fields[i].text, fields[i].place = p.name, { lon = p.lon, lat = p.lat, name = p.name }
-    end
+    ends.from = { name = from.name, lon = from.lon, lat = from.lat }
+    ends.to = { name = to.name, lon = to.lon, lat = to.lat }
     for i, p in ipairs(osrm.PROFILES) do
         if p == by then profile = i end
     end
-    cand, sel = nil, BY
-    request()
+    remember_place(ends.from)
+    remember_place(ends.to)
+    request_route()
 end
 
-open_window = open
-M.open, M.clear, M.fly_along, M.stop_flight = open, clear_all, fly_along, stop_flight
---- What the window holds, for tests and scripts.
+M.request = request
+M.open, M.clear, M.fly_along, M.stop_flight = directions, clear_all, fly_along, stop_flight
+M.show = show_route
+--- What the plugin holds, for tests and scripts.
 function M.state()
-    return { fields = fields, profile = profile_name(), route = route, status = status,
-             pending = job ~= nil or waiting ~= nil, tick = tick ~= nil, sel = sel, cand = cand }
+    return { ends = ends, profile = osrm.PROFILES[profile], route = route, status = status,
+             pending = job ~= nil or waiting ~= nil, tick = tick ~= nil, step = step,
+             boxing = boxing, recent = recent, window = win ~= nil }
 end
---- For pictures and tests: put text in a field and select it.
-function M.type(i, text) sel = i; edit(i, text) end
-M.search, M.handle_key, M.select = search, handle_key, function(i) sel = BY + i; go_to_step(i) end
+M.handle_key = handle_key
+M.select = function(i) step = i; go_to_step(i) end
 
 function M.setup(opts)
     settings = options.merge({
@@ -705,9 +680,11 @@ function M.setup(opts)
         bold = true,
     }, opts)
     ttymap.register_palette_command({ id = "directions", key = settings.key,
-        label = "Directions", invoke = open })
+        label = "Directions", invoke = directions })
+    ttymap.register_palette_command({ id = "directions_show", label = "Show the route",
+        invoke = show_route })
     ttymap.register_palette_command({ id = "directions_clear", label = "Clear directions",
-        invoke = function() clear_all(); close_window() end })
+        invoke = clear_all })
 end
 
 return M

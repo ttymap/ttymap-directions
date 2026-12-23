@@ -81,7 +81,7 @@ function M.parse_stations(payload)
             and tonumber(xy[1]) and tonumber(xy[2]) then
             local short = M.station_name(p.name)
             local parts = { short }
-            for _, k in ipairs({ "city", "country" }) do
+            for _, k in ipairs({ "locality", "district", "city", "county", "state", "country" }) do
                 if str(p[k]) and p[k] ~= parts[#parts] then parts[#parts + 1] = p[k] end
             end
             out[#out + 1] = { name = table.concat(parts, ", "), short = short,
@@ -102,7 +102,8 @@ local PLAIN = { ["ā"] = "a", ["ī"] = "i", ["ū"] = "u", ["ē"] = "e", ["ō"] =
 local function base_name(h)
     local n = (h.short or h.name):match("^([^,;]+)") or h.name
     n = n:gsub("[\196\197][\128-\191]", function(c) return PLAIN[c] end)
-    return lower(n)
+    n = lower(n):gsub("駅$", ""):gsub("%s+station$", "")
+    return n
 end
 
 --- The rows for a station query: one row per station (same-named hits
@@ -121,7 +122,7 @@ function M.rank(stations, found, query)
             end
         end
         groups[#groups + 1] = { name = h.name, short = h.short, lon = h.lon, lat = h.lat,
-            kind = "station", country = h.country }
+            kind = "station", country = h.country, src = h }
     end
     for _, h in ipairs(stations) do join(h) end
     for _, h in ipairs(found) do
@@ -154,7 +155,7 @@ end
 function M.start(q, view)
     local search = place_search.start(q, view)
     local station = M.station_like(q)
-        and ttymap.http.fetch(M.station_url(q, place_search.language()))
+        and ttymap.http.fetch(M.station_url(q, place_search.language and place_search.language()))
     local found, stations
     return {
         try_take = function()

@@ -4,29 +4,48 @@ Directions for [ttymap](https://github.com/Kohei-Wada/ttymap): the way from
 one place to another by car, bicycle or on foot, as a line on the map, flat
 and 3D, with its distance, its time and every turn. `p` flies along it in 3D.
 
-Press `D`, or run **Directions** from the palette (`:`). Type where from,
-Enter, take a place; the same for where to; the route comes as soon as both
-are set. A name with 駅, or a word such as Station, Bahnhof or Gare, offers
-the station itself first, not its exits and passages.
+Press `D`, or run **Directions** from the palette (`:`). ttymap's search box
+asks where from: type a name or an address and Enter on *Search the world*,
+or take a place it already offers: the map's center, your saved location,
+places used this session, names on screen. Then the same box asks where to,
+and the route comes. Esc in *To* goes back to *From*; Esc in *From* leaves
+everything as it was.
+
+A name with 駅, or a word such as Station, Bahnhof or Gare, lists only
+stations, the station itself first; the last row, *Everything else*, lists
+the rest (exits, passages, bus stops). Each row shows as much of the
+address as the box's width holds, and how far and which way the place is.
+
+The window at the side appears once there is a route: From, To, the mode,
+distance and time, and the turns. It takes no typing.
 
 ![Tokyo Station to Tokyo Skytree in 3D](assets/directions.png)
 
 ## Keys
 
+In the box:
+
 | Key | What it does |
 | --- | --- |
-| typing, Backspace, `C-u` | edit From or To |
-| Enter on From or To | search it: names on screen first (after the stations, for a station's name), then the world; empty offers the map's center and your saved location |
-| ↑ ↓, Enter on a place | choose and take it; *Show all* lists every hit, those a station row folds in too |
-| Tab | From / To |
-| ← → | car, bicycle or foot (asks again) |
-| ↑ ↓, `j` `k`, `C-n` `C-p` | move through the turns; the map goes to each |
+| typing | narrows what is offered; *Search the world* sends it |
+| ↑ ↓, Enter | choose a row |
+| Esc | back one step: results → typing → (To → From) → closed |
+
+In the window:
+
+| Key | What it does |
+| --- | --- |
+| `f`, `t` | change From or To in the box |
+| `m`, ← → | car, bicycle or foot (asks again) |
+| `s` | swap From and To |
+| `j` `k`, ↑ ↓ | move through the turns; the map goes to each |
 | Enter on a turn | go close to it |
 | `p` | fly along the route in 3D: the window hides until the flight ends, Esc or any map key stops it, and the window comes back on the same turn |
 | `C-x` | clear the route and both ends |
 | `q`, Esc | close; the route stays on the map until cleared |
 
-**Clear directions** in the palette clears and closes.
+In the palette (`:`): **Show the route** opens the window again, **Clear
+directions** clears.
 
 ## Options
 
@@ -83,7 +102,7 @@ Route data © OpenStreetMap contributors,
 ## Install
 
 ttymap fetches this plugin by default, at the tag it names, so there is
-nothing to do. It needs ttymap 0.10.0 or later (`ttymap-version`).
+nothing to do. It needs ttymap 0.11.1 or later (`ttymap-version`).
 
 To turn it off, declare it disabled in your `init.lua`:
 
@@ -96,7 +115,6 @@ require("ttymap.pack").setup({
 ## Not yet
 
 - Turn text in Japanese (it is English only).
-- Swapping From and To with one key.
 - Public transport.
 
 ## Tests
