@@ -120,7 +120,7 @@ function M.arrow(step)
 end
 
 --- The route out of an OSRM answer: `{ distance, duration, line = { {lon, lat}, ... },
---- steps = { { text, arrow, distance, duration, lon, lat }, ... } }`,
+--- steps = { { text, arrow, distance, duration, lon, lat, type, exit, mode, name, ref }, ... } }`,
 --- or nil and a short reason.
 function M.parse(answer, dest)
     if type(answer) ~= "table" then return nil, "unreadable answer" end
@@ -151,6 +151,8 @@ function M.parse(answer, dest)
                     distance = tonumber(s.distance) or 0,
                     duration = tonumber(s.duration) or 0,
                     lon = loc[1], lat = loc[2],
+                    type = s.maneuver.type, exit = s.maneuver.exit, mode = s.mode,
+                    name = s.name, ref = s.ref,
                 }
             end
         end

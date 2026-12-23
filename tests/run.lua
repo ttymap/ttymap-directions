@@ -183,5 +183,79 @@ do
 end
 
 
+-- The side window: rows as ttymap lays them out, one line per turn,
+-- short nameless turns on foot sharing a row, and what gives way.
+local panel = require "plugin.directions.panel"
+check("rows 80x24", panel.rows_for(80, 24, 12) == 7, panel.rows_for(80, 24, 12))
+check("rows 240x67", panel.rows_for(240, 67, 10) == 30, panel.rows_for(240, 67, 10))
+check("road name without numbers", panel.road({ name = "日比谷通り", ref = "1; 20" }) == "日比谷通り")
+check("road number alone", panel.road({ name = "", ref = "19; 22" }) == "19/22")
+check("roundabout word", panel.kind({ type = "roundabout", exit = 2 }) == "exit 2")
+check("ferry word", panel.kind({ type = "notification", mode = "ferry" }) == "ferry")
+check("ramp word", panel.kind({ type = "off ramp" }) == "off ramp")
+
+local function covers(rows, n)
+    local next_step = 1
+    for _, row in ipairs(rows) do
+        if row.a ~= next_step or row.b < row.a then return false end
+        next_step = row.b + 1
+    end
+    return next_step == n + 1
+end
+local walk = assert(osrm.parse(load("foot-tokyo-skytree.json"), "Tokyo Skytree"))
+local walk_rows = panel.turn_rows(walk.steps, "Tokyo Skytree", true)
+check("walk folds 45 turns into 26 rows", #walk_rows == 26, #walk_rows)
+check("walk rows cover every turn once", covers(walk_rows, #walk.steps))
+check("walk ends at the destination", walk_rows[#walk_rows].label == "Tokyo Skytree")
+local nagoya = assert(osrm.parse(load("car-tokyo-nagoya.json"), "Nagoya"))
+local car_rows = panel.turn_rows(nagoya.steps, "Nagoya", false)
+check("car rows not folded", #car_rows == #nagoya.steps, #car_rows)
+
+local function text(item)
+    local t = {}
+    for _, sp in ipairs(item[1]) do t[#t + 1] = sp.text end
+    return table.concat(t)
+end
+local fmt = require "ttymap.fmt"
+local function fits(items, width, rows)
+    if #items > rows then return false, #items end
+    for _, it in ipairs(items) do
+        if #it ~= 1 or fmt.width(text(it)) > width then return false, text(it) end
+    end
+    return true
+end
+local ends_ = { from = { name = "Tōkyō Station" }, to = { name = "Nagoya Station" } }
+for _, size in ipairs({ { 38, 7 }, { 38, 31 }, { 60, 50 } }) do
+    local w, h = size[1], size[2]
+    local all_ok, seen = true, true
+    for step = 0, #nagoya.steps do
+        local items, sel = panel.lines({ from = ends_.from, to = ends_.to, route = nagoya, step = step,
+            profile = "car", profile_name = "car" }, w, h)
+        local ok, why = fits(items, w, h)
+        if not ok then all_ok = false; check("fits " .. w .. "x" .. h .. " step " .. step, false, why) break end
+        if step > 0 and not sel then seen = false end
+    end
+    check(string.format("lines fit %dx%d", w, h), all_ok)
+    check(string.format("selected turn shown %dx%d", w, h), seen)
+end
+do
+    local items = panel.lines({ from = ends_.from, to = ends_.to, route = nagoya, step = 0,
+        profile = "car", profile_name = "car" }, 38, 7)
+    local all = {}
+    for _, it in ipairs(items) do all[#all + 1] = text(it) end
+    local joined = table.concat(all, "\n")
+    check("80x24 keeps the ends", joined:find("Tōkyō Station", 1, true) and joined:find("Nagoya Station", 1, true), joined)
+    check("80x24 keeps the keys", all[#all]:find("? keys", 1, true) ~= nil, all[#all])
+    check("80x24 drops blank lines", not joined:find("\n%s*\n"), joined)
+    check("80x24 three turns", #items == 7, #items)
+end
+do
+    local items = panel.lines({ from = ends_.from, to = ends_.to, route = nagoya, step = 14,
+        profile = "car", profile_name = "car" }, 38, 31)
+    check("sentence of the selected turn", text(items[6]):find("Merge right onto", 1, true) ~= nil, text(items[6]))
+    check("room to breathe", text(items[1]) == "" and text(items[4]) == "", text(items[1]))
+end
+
+
 print(string.format("%d passed, %d failed", passed, failed))
 os.exit(failed == 0 and 0 or 1)

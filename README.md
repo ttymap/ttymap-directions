@@ -16,8 +16,16 @@ stations, the station itself first; the last row, *Everything else*, lists
 the rest (exits, passages, bus stops). Each row shows as much of the
 address as the box's width holds, and how far and which way the place is.
 
-The window at the side appears once there is a route: From, To, the mode,
-distance and time, and the turns. It takes no typing.
+The window at the side appears once there is a route: From and To, then
+distance, time and mode, then one line per turn: an arrow, how far to the
+next one, and the road's name (its number when it has no name). Roundabouts,
+ramps and ferries say so in a word: `exit 2`, `on ramp`, `off ramp`,
+`ferry`. The selected turn's whole sentence sits above the list. On foot,
+a nameless turn followed within 50 m by the next one shares its row (`←→
+250 m`); `j` and `k` still stop at each, and the line above says which one
+(`Turn right (2 of 3)`). The window takes no typing; on a small screen its
+blank lines give way first, then the sentence, the keys and the ends, and
+the turns last.
 
 ![Tokyo Station to Tokyo Skytree in 3D](assets/directions.png)
 
@@ -43,6 +51,7 @@ In the window:
 | `p` | fly along the route in 3D: the window hides until the flight ends, Esc or any map key stops it, and the window comes back on the same turn |
 | `C-x` | clear the route and both ends |
 | `q`, Esc | close; the route stays on the map until cleared |
+| `?` | ttymap's help, with these keys first; `?` or Esc goes back |
 
 In the palette (`:`): **Show the route** opens the window again, **Clear
 directions** clears.
@@ -90,9 +99,9 @@ Routes come from FOSSGIS's public OSRM server, under its
 most one request a second, a User-Agent that names the application, the
 attribution and a link to fix the map, and an email address of the
 operator. The credit shows at the bottom of the map while a route is on it,
-and the window links to
+and the window's `?` help points to
 [openstreetmap.org/fixthemap](https://www.openstreetmap.org/fixthemap) for a
-wrong route.
+wrong road: if a route looks wrong, the map can be fixed there.
 
 Operator contact: **TODO(Kohei): operator email address, required by the FOSSGIS terms**
 

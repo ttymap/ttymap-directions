@@ -8,19 +8,17 @@ local options = require "ttymap.options"
 local location = require "ttymap.location"
 local attribution = require "ttymap.attribution"
 local geo = require "ttymap.geo"
-local fmt = require "ttymap.fmt"
 local window = require "ttymap.window"
 local osrm = require "plugin.directions.osrm"
 local line = require "plugin.directions.line"
 local flight = require "plugin.directions.flight"
 local entry = require "plugin.directions.entry"
+local panel = require "plugin.directions.panel"
 
 local M = {}
 
-local PROFILE_WORD = { car = "by car", bike = "by bicycle", foot = "on foot" }
 local PROFILE_NAME = { car = "car", bike = "bicycle", foot = "foot" }
 local CREDIT = "Directions: OSRM by FOSSGIS, © OpenStreetMap contributors"
-local FIX = "Wrong? openstreetmap.org/fixthemap"
 local RECENT = 8
 
 local settings
@@ -37,6 +35,7 @@ local labels = {}         -- the last frame's names, for searching the view
 local map_cols = 80       -- the map's width, as the last frame had it
 local center_name = nil   -- the place at the map's center, from the tiles
 local win_width = 40      -- the window's width inside, as items() last got it
+local win_rows = 30       -- the rows inside the window, from the last frame
 local want_fit = false
 local last_request = { now = -math.huge, os = 0 }
 local waiting = nil       -- a request held back by the rate limit
@@ -295,6 +294,7 @@ end
 
 function on_tick(frame)
     map_cols = frame:area_width()
+    win_rows = panel.rows_for(map_cols, frame:area_height(), frame:anchored_rows("top-right"))
     if boxing then
         labels = frame:labels()
         local cam = frame:camera()
@@ -500,60 +500,20 @@ end
 ------------------------------------------------------------
 -- The window: only with a route
 ------------------------------------------------------------
-local function span(text, style) return { text = text, style = style } end
-
-local cut = entry.cut
-
-local function end_line(label, p, width)
-    return { { span(string.format("%-5s ", label), "muted"),
-               span(cut(p and p.name or "—", math.max(4, width - 6)), "body") } }
-end
-
-local function by_line()
-    local spans = { span("By    ", "muted") }
-    for i, p in ipairs(osrm.PROFILES) do
-        if i > 1 then spans[#spans + 1] = span(" · ", "muted") end
-        spans[#spans + 1] = span(PROFILE_NAME[p], i == profile and "accent" or "muted")
-    end
-    return { spans }
-end
-
-local KEYS = "f From  t To  m mode  s swap  p fly  j/k turns  q close"
-
--- Rows: From, To, By, the keys, the summary, the turns. `first` is the
--- row of the first turn.
-local cache = { key = nil, items = nil, first = 0 }
+-- What the window shows, fitted to its rows; `cache.selected` is the
+-- selected turn's item.
+local cache = { key = nil, items = nil, selected = nil }
 
 local function build_items(width)
-    local key = table.concat({ width, step, profile, tostring(route), tostring(status), tostring(job),
-        tostring(waiting), tostring(ends.from), tostring(ends.to) }, "|")
+    local key = table.concat({ width, win_rows, step, profile, tostring(route), tostring(status),
+        tostring(job), tostring(waiting), tostring(ends.from), tostring(ends.to) }, "|")
     if cache.key == key then return cache.items end
-    local items = { end_line("From", ends.from, width), end_line("To", ends.to, width), by_line() }
-    local keys = {}
-    for _, l in ipairs(fmt.wrap(KEYS, width, 3)) do keys[#keys + 1] = { span(l, "muted") } end
-    items[#items + 1] = keys
-    local first = 0
-    if job or waiting then
-        items[#items + 1] = { { span("Finding the way…", "muted") } }
-    elseif status then
-        for _, l in ipairs(fmt.wrap(status, width, 3)) do items[#items + 1] = { { span(l, "muted") } } end
-    elseif route then
-        items[#items + 1] = { { span(osrm.distance(route.distance), "accent"),
-                                span("  " .. osrm.duration(route.duration), "accent"),
-                                span("  " .. PROFILE_WORD[route.profile], "muted") } }
-        first = #items + 1
-        local avail = math.max(10, width - 11)
-        for _, s in ipairs(route.steps) do
-            local dist = s.distance > 0 and osrm.distance(s.distance) or ""
-            local lines = fmt.wrap(s.text, avail, 3)
-            local item = { { span(s.arrow, "accent"), span(string.format(" %7s  ", dist), "muted"),
-                             span(lines[1] or "", "body") } }
-            for j = 2, #lines do item[j] = { span(string.rep(" ", 11) .. lines[j], "body") } end
-            items[#items + 1] = item
-        end
-        items[#items + 1] = { { span(FIX, "muted") } }
-    end
-    cache.key, cache.items, cache.first = key, items, first
+    local items, selected = panel.lines({
+        from = ends.from, to = ends.to, route = route, step = step, status = status,
+        pending = job ~= nil or waiting ~= nil,
+        profile = route and route.profile, profile_name = route and PROFILE_NAME[route.profile],
+    }, width, win_rows)
+    cache.key, cache.items, cache.selected = key, items, selected
     return items
 end
 
@@ -620,11 +580,12 @@ open_window = function()
             { key = "p", label = "fly along the route (3D)" },
             { key = "C-x", label = "clear the route" },
             { key = "q / Esc", label = "close (the route stays)" },
+            { key = "Wrong road?", label = "openstreetmap.org/fixthemap" },
         },
         items = function(width) win_width = width; return build_items(width) end,
         selected = function()
-            if step > 0 and cache.first > 0 then return cache.first + step - 1 end
-            return nil
+            build_items(win_width)
+            return cache.selected
         end,
         handle_key = handle_key,
     })
@@ -662,7 +623,7 @@ M.show = show_route
 function M.state()
     return { ends = ends, profile = osrm.PROFILES[profile], route = route, status = status,
              pending = job ~= nil or waiting ~= nil, tick = tick ~= nil, step = step,
-             boxing = boxing, recent = recent, window = win ~= nil }
+             boxing = boxing, recent = recent, window = win ~= nil, rows = win_rows }
 end
 M.handle_key = handle_key
 M.select = function(i) step = i; go_to_step(i) end
