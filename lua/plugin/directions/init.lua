@@ -35,7 +35,12 @@ local labels = {}         -- the last frame's names, for searching the view
 local map_cols = 80       -- the map's width, as the last frame had it
 local center_name = nil   -- the place at the map's center, from the tiles
 local win_width = 40      -- the window's width inside, as items() last got it
-local win_rows = 30       -- the rows inside the window, from the last frame
+-- Rows inside the window, as items() last got them; a ttymap that does
+-- not say gets the fewest rows a side window has.
+local GUESS_ROWS = 10
+local win_rows = GUESS_ROWS
+-- The window may grow past a side column's usual 60 % to show more turns.
+local SIZE = { height = 40 }
 local want_fit = false
 local last_request = { now = -math.huge, os = 0 }
 local waiting = nil       -- a request held back by the rate limit
@@ -294,7 +299,6 @@ end
 
 function on_tick(frame)
     map_cols = frame:area_width()
-    win_rows = panel.rows_for(map_cols, frame:area_height(), frame:anchored_rows("top-right"))
     if boxing then
         labels = frame:labels()
         local cam = frame:camera()
@@ -568,7 +572,7 @@ end
 
 open_window = function()
     if win then return end
-    win = ttymap.window.open({
+    local spec = {
         name = "directions",
         place = "right",
         keys = {
@@ -582,13 +586,27 @@ open_window = function()
             { key = "q / Esc", label = "close (the route stays)" },
             { key = "Wrong road?", label = "openstreetmap.org/fixthemap" },
         },
-        items = function(width) win_width = width; return build_items(width) end,
+        items = function(width, _, _, height)
+            win_width, win_rows = width, height or GUESS_ROWS
+            return build_items(width)
+        end,
         selected = function()
             build_items(win_width)
             return cache.selected
         end,
         handle_key = handle_key,
-    })
+    }
+    local sized = { width = SIZE.width, height = SIZE.height }
+    for k, v in pairs(spec) do sized[k] = v end
+    local ok, w = pcall(ttymap.window.open, sized)
+    -- A ttymap before window sizes knows no `width` or `height`.
+    local err = not ok and tostring(w) or ""
+    if err:find('unknown field "height"', 1, true) or err:find('unknown field "width"', 1, true) then
+        ok, w = true, ttymap.window.open(spec)
+    elseif not ok then
+        error(w, 0)
+    end
+    win = w
     update_tick()
 end
 

@@ -183,11 +183,9 @@ do
 end
 
 
--- The side window: rows as ttymap lays them out, one line per turn,
+-- The side window: one line per turn,
 -- short nameless turns on foot sharing a row, and what gives way.
 local panel = require "plugin.directions.panel"
-check("rows 80x24", panel.rows_for(80, 24, 12) == 7, panel.rows_for(80, 24, 12))
-check("rows 240x67", panel.rows_for(240, 67, 10) == 30, panel.rows_for(240, 67, 10))
 check("road name without numbers", panel.road({ name = "日比谷通り", ref = "1; 20" }) == "日比谷通り")
 check("road number alone", panel.road({ name = "", ref = "19; 22" }) == "19/22")
 check("roundabout word", panel.kind({ type = "roundabout", exit = 2 }) == "exit 2")

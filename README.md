@@ -23,9 +23,11 @@ ramps and ferries say so in a word: `exit 2`, `on ramp`, `off ramp`,
 `ferry`. The selected turn's whole sentence sits above the list. On foot,
 a nameless turn followed within 50 m by the next one shares its row (`←→
 250 m`); `j` and `k` still stop at each, and the line above says which one
-(`Turn right (2 of 3)`). The window takes no typing; on a small screen its
-blank lines give way first, then the sentence, the keys and the ends, and
-the turns last.
+(`Turn right (2 of 3)`). The window takes no typing. Where ttymap lets a
+window ask for its height, it grows to 40 rows for a long route; ttymap
+says how many rows it got, and on a small screen the blank lines give way
+first, then the sentence, the keys and the ends, and the turns last. An
+older ttymap does not say, and the window then fits its lines to 10 rows.
 
 ![Tokyo Station to Tokyo Skytree in 3D](assets/directions.png)
 

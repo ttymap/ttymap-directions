@@ -14,18 +14,6 @@ M.MIN_TURNS = 3   -- turn rows kept before anything else gives way
 local cut = entry.cut
 local function span(text, style) return { text = text, style = style } end
 
---- Rows inside the window at the right, as ttymap lays it out
---- (compositor/layout.rs): the map's size and the rows of text at its
---- top right decide them.
-function M.rows_for(map_w, map_h, top_right)
-    local h, used = map_h, top_right + 1
-    if map_w >= 50 and map_h >= 14 then h, used = map_h - 2, top_right end
-    if h > 1 then h = h - 1 end
-    local col = h
-    if top_right > 0 and h >= used + 8 then col = h - used end
-    return math.max(1, math.min(math.max(col * 6 // 10, 12), col) - 2)
-end
-
 --- A road's name without its numbers, or its numbers when it has no name.
 function M.road(s)
     if s.name and s.name ~= "" then return (s.name:gsub("%s*;%s*", " / ")) end
