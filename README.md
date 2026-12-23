@@ -1,41 +1,103 @@
-# ttymap-directions (prototype)
+# ttymap-directions
 
-The way from one place to another in [ttymap](https://github.com/Kohei-Wada/ttymap):
-the route as a line on the map, flat and 3D, its distance and time, and the turns.
-Routes come from OSRM run by FOSSGIS (routing.openstreetmap.de), one request per
-route asked for.
+Directions for [ttymap](https://github.com/Kohei-Wada/ttymap): the way from
+one place to another by car, bicycle or on foot, as a line on the map, flat
+and 3D, with its distance, its time and every turn. `p` flies along it in 3D.
 
-## Use
+Press `D`, or run **Directions** from the palette (`:`). Type where from,
+Enter, take a place; the same for where to; the route comes as soon as both
+are set. A name with 駅, or a word such as Station, Bahnhof or Gare, offers
+the station itself first, not its exits and passages.
 
-`D` (or *Directions* in the `:` palette) opens the window.
+![Tokyo Station to Tokyo Skytree in 3D](assets/directions.png)
+
+## Keys
 
 | Key | What it does |
 | --- | --- |
 | typing, Backspace, `C-u` | edit From or To |
-| Enter on From / To | search it: names on screen, then the world search; empty offers the map center and the saved location |
-| Enter on a place | take it; with both ends set, the route is asked for |
+| Enter on From or To | search it: names on screen first (after the stations, for a station's name), then the world; empty offers the map's center and your saved location |
+| ↑ ↓, Enter on a place | choose and take it; *Show all* lists every hit, those a station row folds in too |
 | Tab | From / To |
 | ← → | car, bicycle or foot (asks again) |
-| C-n / C-p, ↑ ↓, j / k | move through the turns; the map follows |
+| ↑ ↓, `j` `k`, `C-n` `C-p` | move through the turns; the map goes to each |
 | Enter on a turn | go close to it |
-| p | fly along the route in 3D |
-| C-x | clear the route and both ends |
-| q / Esc | close; the route stays on the map until cleared |
+| `p` | fly along the route in 3D: the window hides until the flight ends, Esc or any map key stops it, and the window comes back on the same turn |
+| `C-x` | clear the route and both ends |
+| `q`, Esc | close; the route stays on the map until cleared |
 
-*Clear directions* in the palette clears and closes.
+**Clear directions** in the palette clears and closes.
 
 ## Options
 
 ```lua
-{ "you/ttymap-directions", opts = {
-    key = "D",
-    url = "https://routing.openstreetmap.de/routed-{profile}/route/v1/driving/",
-    color = "#ff5fff",   -- "#af00af" in the bright style
-    bold = true,         -- three dots thick on the flat map
-    cache_secs = 0,      -- > 0 keeps answers on disk that long (fetch_cached)
-    fly_secs = 40, fly_zoom = 16,
-} }
+require("ttymap.pack").setup({
+    { "ttymap/ttymap-directions", opts = {
+        key = "D",
+        url = "https://routing.openstreetmap.de/routed-{profile}/route/v1/driving/",
+        color = "#ff5fff",    -- "#af00af" in the bright style
+        bold = true,          -- the line three dots wide, flat and 3D
+        width_3d = 1.2,       -- in 3D, dots between the line and each of its side lines
+        cache_secs = 0,       -- > 0 keeps routes on disk that long
+        fly_secs = false,     -- a number fixes the flight's length; false: by the route's
+        cross_secs = 16,      -- while flying, the ground crosses the screen in this many seconds
+        turn_rate = 45,       -- degrees a second the flying camera turns at most
+    } },
+})
 ```
+
+`{profile}` in `url` becomes `car`, `bike` or `foot`. Point `url` at your own
+OSRM to stop using the public one.
+
+A flight takes `15 + 25 × log10(1 + km)` seconds: 23 s for 1 km, 36 s for
+6 km, 52 s for 30 km, 79 s for 350 km. It speeds up over the first 12 % and
+slows down over the last, and flies higher the faster it goes.
+
+## Services and what they get
+
+| Service | When | What is sent |
+| --- | --- | --- |
+| [OSRM by FOSSGIS](https://routing.openstreetmap.de/) | each route: once both ends are set, and when the mode changes; at most one request a second | the two ends' coordinates and the mode |
+| ttymap's place search (Nominatim, Photon, GSI) | Enter on From or To | as for ttymap's own search: the query, the area in view, the label language |
+| [Photon](https://photon.komoot.io/) | the same, when the query names a station | the query without 駅 or Station, and the label language |
+
+Each request carries ttymap's User-Agent,
+`ttymap/<version> (https://github.com/Kohei-Wada/ttymap)`, and nothing about
+you: no name, no address, no location beyond the places you asked for.
+
+Routes come from FOSSGIS's public OSRM server, under its
+[terms of use](https://www.fossgis.de/arbeitsgruppen/osm-server/nutzungsbedingungen/)
+([summary](https://routing.openstreetmap.de/about.html)): no heavy use, at
+most one request a second, a User-Agent that names the application, the
+attribution and a link to fix the map, and an email address of the
+operator. The credit shows at the bottom of the map while a route is on it,
+and the window links to
+[openstreetmap.org/fixthemap](https://www.openstreetmap.org/fixthemap) for a
+wrong route.
+
+Operator contact: **TODO(Kohei): operator email address, required by the FOSSGIS terms**
+
+Route data © OpenStreetMap contributors,
+[ODbL](https://www.openstreetmap.org/copyright).
+
+## Install
+
+ttymap fetches this plugin by default, at the tag it names, so there is
+nothing to do. It needs ttymap 0.10.0 or later (`ttymap-version`).
+
+To turn it off, declare it disabled in your `init.lua`:
+
+```lua
+require("ttymap.pack").setup({
+    { "ttymap/ttymap-directions", enabled = false },
+})
+```
+
+## Not yet
+
+- Turn text in Japanese (it is English only).
+- Swapping From and To with one key.
+- Public transport.
 
 ## Tests
 
@@ -43,4 +105,15 @@ route asked for.
 DIRECTIONS_ROOT=$PWD ttymap --headless -c 'dofile(os.getenv("DIRECTIONS_ROOT") .. "/tests/run.lua")'
 ```
 
-They read saved OSRM answers in `tests/fixtures/` and make no request.
+They read saved answers in `tests/fixtures/` and make no request. CI runs
+them on ttymap 0.13.0, the first release with `--headless`, and on the
+latest release.
+
+## License
+
+Dual-licensed under either of
+
+- Apache License, Version 2.0 ([LICENSE-APACHE](LICENSE-APACHE) or <http://www.apache.org/licenses/LICENSE-2.0>)
+- MIT license ([LICENSE-MIT](LICENSE-MIT) or <https://opensource.org/licenses/MIT>)
+
+at your option.

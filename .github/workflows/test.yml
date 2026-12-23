@@ -1,0 +1,32 @@
+name: test
+on: [push, pull_request]
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # v0.13.0 is the first release with --headless; ttymap-version names
+        # an older one, checked by hand (see README).
+        ttymap: [v0.13.0, latest]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch ttymap ${{ matrix.ttymap }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=${{ matrix.ttymap }}
+          if [ "$tag" = latest ]; then tag=$(gh release view -R Kohei-Wada/ttymap --json tagName -q .tagName); fi
+          mkdir -p "$RUNNER_TEMP/ttymap" && cd "$RUNNER_TEMP/ttymap"
+          gh release download "$tag" -R Kohei-Wada/ttymap -p "ttymap-$tag-x86_64-unknown-linux-gnu.tar.gz" -p SHA256SUMS
+          grep "x86_64-unknown-linux-gnu.tar.gz" SHA256SUMS | sha256sum -c -
+          tar -xzf "ttymap-$tag-x86_64-unknown-linux-gnu.tar.gz"
+          echo "TTYMAP_HOME=$RUNNER_TEMP/ttymap/ttymap-$tag-x86_64-unknown-linux-gnu" >> "$GITHUB_ENV"
+      - name: Tests
+        run: |
+          export TTYMAP_RUNTIME="$TTYMAP_HOME/runtime"
+          for d in config data cache state; do mkdir -p "$RUNNER_TEMP/profile/$d"; done
+          export XDG_CONFIG_HOME="$RUNNER_TEMP/profile/config" XDG_DATA_HOME="$RUNNER_TEMP/profile/data"
+          export XDG_CACHE_HOME="$RUNNER_TEMP/profile/cache" XDG_STATE_HOME="$RUNNER_TEMP/profile/state"
+          "$TTYMAP_HOME/ttymap" --version
+          DIRECTIONS_ROOT="$PWD" "$TTYMAP_HOME/ttymap" --headless -c 'dofile(os.getenv("DIRECTIONS_ROOT") .. "/tests/run.lua")'

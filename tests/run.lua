@@ -71,5 +71,77 @@ check("duration format", osrm.duration(4537) == "1 h 16 min" and osrm.duration(4
 local fit = line.fit(line.box(long.line), 200, 67, 0.85)
 check("fit zoom", fit.zoom > 6 and fit.zoom < 8.5, fit.zoom)
 
+-- Stations: a query that names one also asks Photon for railway stations,
+-- and the station itself comes first. Saved answers in fixtures/search.
+local places = require "plugin.directions.places"
+check("station word ja", places.station_like("東京駅"))
+check("station word en", places.station_like("Nagoya Station") and places.station_like("Berlin Hbf"))
+check("not a station", not places.station_like("Tokyo Skytree") and not places.station_like("Kamakura"))
+check("station query", places.station_query("東京駅") == "東京" and places.station_query("Tokyo Station") == "Tokyo",
+    places.station_query("Tokyo Station"))
+check("station name", places.station_name("東京") == "東京駅" and places.station_name("Tōkyō") == "Tōkyō Station"
+    and places.station_name("Gare du Nord") == "Gare du Nord"
+    and places.station_name("Amsterdam Centraal") == "Amsterdam Centraal")
+
+local function rows(slug)
+    local t = load("search/" .. slug .. ".json")
+    local found = {}
+    for _, c in ipairs(t.found or {}) do found[#found + 1] = { name = c.name, lon = c.lon, lat = c.lat, kind = c.type } end
+    if type(t.stations) ~= "string" or t.stations == "" then return found, found end
+    local out, all = places.rank(places.parse_stations(ttymap.json.parse(t.stations)), found, t.query)
+    return out, found, all
+end
+
+-- Where each station is, within 600 m of its first row.
+local STATIONS = {
+    ["tokyo-ja"] = { 139.7671, 35.6812 }, ["tokyo-en"] = { 139.7671, 35.6812 },
+    ["nagoya-ja"] = { 136.8816, 35.1709 }, ["nagoya-en"] = { 136.8816, 35.1709 },
+    ["shinjuku-ja"] = { 139.7006, 35.6896 }, ["osaka-ja"] = { 135.4959, 34.7025 },
+    ["kyoto-ja"] = { 135.7588, 34.9858 }, ["hakata-ja"] = { 130.4207, 33.5897 },
+    ["sapporo-ja"] = { 141.3508, 43.0686 }, ["sendai-ja"] = { 140.8824, 38.2601 },
+    ["berlin"] = { 13.3695, 52.5251 }, ["gare-du-nord"] = { 2.3553, 48.8809 },
+    ["grand-central"] = { -73.9772, 40.7527 }, ["kings-cross"] = { -0.1238, 51.5320 },
+    ["amsterdam"] = { 4.9003, 52.3789 },
+}
+for slug, at in pairs(STATIONS) do
+    local out, found, all = rows(slug)
+    local first = out[1]
+    local d = first and geo.distance(first, { lon = at[1], lat = at[2] })
+    check("station first: " .. slug, first and first.kind == "station" and d < 600,
+        first and (first.name .. " " .. tostring(first.kind) .. " " .. math.floor(d or -1) .. " m"))
+    -- Nothing the world search found is lost: every hit is a row or folded into one.
+    local n = 0
+    for _, r in ipairs(out) do n = n + 1 + (r.more or 0) end
+    check("every hit kept: " .. slug, all == nil or n == #all, n .. " of " .. (all and #all or 0))
+end
+
+-- Ordinary places: the rows are the world search's, in its order.
+for _, slug in ipairs({ "skytree-en", "skytree-ja", "museum-ja", "museum-en", "town", "address-ja", "address-en" }) do
+    local out, found = rows(slug)
+    local same = #out == #found
+    for i = 1, #out do same = same and out[i].name == found[i].name end
+    check("ordinary unchanged: " .. slug, same and #out > 0, #out)
+end
+
+-- The flight: longer routes take longer but not many minutes; it starts
+-- and ends at rest; the camera turns no faster than its rate.
+local flight = require "plugin.directions.flight"
+local T1, T6, T30, T350 = flight.seconds(1), flight.seconds(6), flight.seconds(30), flight.seconds(350)
+check("flight seconds", T1 > 20 and T1 < 25 and T6 < 40 and T30 < 55 and T350 < 90
+    and T1 < T6 and T6 < T30 and T30 < T350, string.format("%.1f %.1f %.1f %.1f", T1, T6, T30, T350))
+check("flight ends", flight.position(0, 30, 1000) == 0 and math.abs(flight.position(30, 30, 1000) - 1000) < 1e-9
+    and flight.position(40, 30, 1000) == 1000)
+local last, steady = -1, true
+for i = 0, 300 do
+    local p = flight.position(i / 10, 30, 1000)
+    steady = steady and p >= last
+    last = p
+end
+check("flight never goes back", steady)
+check("flight slow at ends", flight.position(0.3, 30, 1000) < 2 and 1000 - flight.position(29.7, 30, 1000) < 2)
+check("turn limited", flight.turn(350, 20, 45, 0.1) == (350 + 4.5) % 360 and flight.turn(10, 12, 45, 0.1) == 12)
+check("zoom by speed", math.abs(flight.zoom(40, 35, 15, 8, 17) - flight.zoom(400, 35, 15, 8, 17) - math.log(10, 2)) < 1e-9)
+
+
 print(string.format("%d passed, %d failed", passed, failed))
 os.exit(failed == 0 and 0 or 1)
