@@ -14,7 +14,7 @@ everything as it was.
 *Map center* is always where the map is now, also after a mouse drag with
 the box open. To move the map first, take *Choose on the map*, also offered
 when a search finds nothing or fails: the box goes away and the map takes
-all its usual keys and the mouse (`c` shows ttymap's crosshair). Enter
+all its usual keys and the mouse, and a cross marks its center. Enter
 takes the center; Esc goes back to the box, with *From* kept.
 
 A name with 駅, or a word such as Station, Bahnhof or Gare, lists only

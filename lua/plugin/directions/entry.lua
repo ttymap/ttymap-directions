@@ -136,6 +136,21 @@ end
 
 local CHOOSE = { name = "Choose on the map", choose = true }
 
+--- What Enter and Esc do while `label` is chosen on the map.
+function M.choosing_text(label)
+    return label .. ": Enter takes the center · Esc back to the box"
+end
+
+--- `text` in a box of three lines.
+function M.box_lines(text)
+    local bar = string.rep("─", fmt.width(text) + 2)
+    return { "╭" .. bar .. "╮", "│ " .. text .. " │", "╰" .. bar .. "╯" }
+end
+
+--- The cross on the map's center, as { col, row, cells } from its cell:
+--- solid arms around it, the middle left open.
+M.CROSS = { { -6, 0, "    " }, { 3, 0, "    " }, { 0, -3, " " }, { 0, -2, " " }, { 0, 2, " " }, { 0, 3, " " } }
+
 local results_spec
 
 --- The box to type a place in.

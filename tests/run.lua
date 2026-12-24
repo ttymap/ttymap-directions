@@ -250,7 +250,9 @@ do
     local d = require "plugin.directions"
     d.setup({})
     local real = { open = ttymap.palette.open, bind = ttymap.register_keybind,
-        camera = ttymap.map.camera, fetch = ttymap.http.fetch }
+        camera = ttymap.map.camera, fetch = ttymap.http.fetch, on_tick = ttymap.on_tick }
+    local tick
+    ttymap.on_tick = function(fn) tick = fn; return { remove = function() end } end
     local opened, keys, live, fetched = nil, {}, 0, {}
     local cam = { lon = 139.7671, lat = 35.6812, zoom = 15 }
     ttymap.palette.open = function(spec) opened = spec end
@@ -265,6 +267,36 @@ do
         fetched[#fetched + 1] = url
         return { try_take = function() return nil end, cancel = function() end }
     end
+    -- A frame of 80x24 that records what is drawn; the center is at 40, 12.
+    local drawn
+    local frame = {
+        area_width = function() return 80 end, area_height = function() return 24 end,
+        labels = function() return {} end, camera = function() return cam end,
+        place = function() return nil end, text_anchored = function() end,
+        project = function(_, lon, lat)
+            if lon == cam.lon and lat == cam.lat then return 40, 12 end
+        end,
+        text_at = function(_, c, r, t, _, o) drawn[#drawn + 1] = { c = c, r = r, t = t, solid = o and o.reverse } end,
+    }
+    local function cross()
+        drawn = {}
+        tick(frame, 0)
+        local cells = {}
+        for _, d in ipairs(drawn) do
+            if d.solid and d.t:match("^ +$") then cells[#cells + 1] = d end
+        end
+        return cells
+    end
+    local function on_center(cells)
+        if #cells ~= #entry.CROSS then return false end
+        for i, arm in ipairs(entry.CROSS) do
+            local d = cells[i]
+            if d.c ~= 40 + arm[1] or d.r ~= 12 + arm[2] then return false end
+            -- open in the middle: no arm covers the center cell
+            if d.r == 12 and d.c <= 40 and d.c + #d.t > 40 then return false end
+        end
+        return true
+    end
     local function row(spec, label)
         for i, it in ipairs(spec.items()) do
             if it.label:find(label, 1, true) then return i end
@@ -278,8 +310,15 @@ do
     local action = from_box.execute(2)
     check("choosing From: box closes", action.close and d.state().choosing == "From" and not d.state().boxing)
     check("choosing: Enter and Esc taken", keys.Enter and keys.Esc and live == 2, live)
+    check("choosing: the cross is on the center", on_center(cross()), #cross())
+    local fits = true
+    for _, l in ipairs(drawn) do
+        if not l.solid and (l.c < 0 or l.c + fmt.width(l.t) > 80 - 16) then fits = false end
+    end
+    check("choosing: the box fits 80 columns beside the compass", #drawn > #entry.CROSS and fits)
     keys.Esc()
     check("Esc: back to the From box", opened == from_box and d.state().choosing == nil and live == 0)
+    check("Esc: the cross is gone", #cross() == 0)
 
     local to_box = from_box.execute(1).switch
     check("From from the center", to_box and to_box.prompt == "To: ", to_box and to_box.prompt)
@@ -294,6 +333,7 @@ do
     local st = d.state()
     check("Enter: To is the center now, From kept", st.ends.to and st.ends.to.lon == 139.8107
         and st.ends.from and st.ends.from.lon == 139.7671 and live == 0 and st.choosing == nil)
+    check("Enter: the cross is gone", #cross() == 0)
     check("Enter: the route is asked for once", #fetched == 1
         and fetched[1]:find("139.7671", 1, true) and fetched[1]:find("139.8107", 1, true), fetched[1])
 
@@ -309,7 +349,7 @@ do
 
     d.clear()
     ttymap.palette.open, ttymap.register_keybind = real.open, real.bind
-    ttymap.map.camera, ttymap.http.fetch = real.camera, real.fetch
+    ttymap.map.camera, ttymap.http.fetch, ttymap.on_tick = real.camera, real.fetch, real.on_tick
 end
 
 -- The side window: one line per turn,

@@ -14,6 +14,7 @@ local line = require "plugin.directions.line"
 local flight = require "plugin.directions.flight"
 local entry = require "plugin.directions.entry"
 local panel = require "plugin.directions.panel"
+local fmt = require "ttymap.fmt"
 
 local M = {}
 
@@ -298,6 +299,34 @@ local function draw(frame)
     if s then frame:point(s.lon, s.lat, "◉", "accent") end
 end
 
+-- While an end is chosen: a cross on the point Enter takes, open in the
+-- middle, and a box above the bottom row saying what Enter and Esc do.
+local function draw_choosing(frame)
+    local text = entry.choosing_text(choosing.label)
+    if not frame.text_at then  -- ttymap before 0.14
+        frame:text_anchored("bottom", 1, text, "muted", { front = true })
+        return
+    end
+    local cam = frame:camera()
+    local c, r = frame:project(cam.lon, cam.lat)
+    if c then
+        for _, arm in ipairs(entry.CROSS) do
+            frame:text_at(c + arm[1], r + arm[2], arm[3], settings.color, { reverse = true })
+        end
+    end
+    -- Centred, but clear of the compass at the bottom right; light text
+    -- on the route's color where the map is light.
+    local box = entry.box_lines(text)
+    local w, cols = fmt.width(box[1]), frame:area_width()
+    local col = math.max(0, math.min((cols - w) // 2, cols - w - 16))
+    local top = frame:area_height() - #box - 1
+    local solid = ttymap.opt.render.style == "bright"
+    for i, l in ipairs(box) do
+        frame:text_at(col, top + i - 1, l, (i == 2 and not solid) and "body" or settings.color,
+            { reverse = solid })
+    end
+end
+
 function on_tick(frame)
     map_cols = frame:area_width()
     if boxing or choosing then
@@ -305,10 +334,7 @@ function on_tick(frame)
         local cam = frame:camera()
         center_name = frame:place(cam.lon, cam.lat)
     end
-    if choosing then
-        frame:text_anchored("bottom", 1, " " .. choosing.label
-            .. ": move the map · Enter takes the center · Esc back to the box ", "muted", { front = true })
-    end
+    if choosing then draw_choosing(frame) end
     drain_route()
     if route then
         if want_fit then want_fit = false; fit(frame) end
