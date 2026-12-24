@@ -27,6 +27,7 @@ local ends = { from = nil, to = nil }  -- { name, lon, lat } each
 local profile = 1
 local step = 0            -- the selected turn in the window, 0 for none
 local boxing = false      -- the search box is open
+local choosing = nil      -- { label, keys, reopen } while an end is chosen on the map
 local recent = {}         -- places chosen this session, newest first
 local route = nil         -- osrm.parse's, with lod, cum, box, profile
 local job = nil           -- { job, url, dest } while a route is fetched
@@ -54,7 +55,7 @@ local open_window, stop_flight
 local on_tick
 
 local function needed()
-    return win ~= nil or boxing or job ~= nil or waiting ~= nil or route ~= nil
+    return win ~= nil or boxing or choosing ~= nil or job ~= nil or waiting ~= nil or route ~= nil
 end
 
 local function update_tick()
@@ -299,10 +300,14 @@ end
 
 function on_tick(frame)
     map_cols = frame:area_width()
-    if boxing then
+    if boxing or choosing then
         labels = frame:labels()
         local cam = frame:camera()
         center_name = frame:place(cam.lon, cam.lat)
+    end
+    if choosing then
+        frame:text_anchored("bottom", 1, " " .. choosing.label
+            .. ": move the map · Enter takes the center · Esc back to the box ", "muted", { front = true })
     end
     drain_route()
     if route then
@@ -394,11 +399,14 @@ local function remember_place(p)
     while #recent > RECENT do table.remove(recent) end
 end
 
-local function quick()
-    local out = {}
+local function center_row()
     local cam = ttymap.map.camera()
-    out[#out + 1] = { name = center_name and ("Map center, " .. center_name) or "Map center",
+    return { name = center_name and ("Map center, " .. center_name) or "Map center",
         short = "Map center", lon = cam.lon, lat = cam.lat, kind = "center" }
+end
+
+local function quick()
+    local out = { center_row() }
     local saved = location.cached()
     if saved then
         out[#out + 1] = { name = "Saved location", lon = saved.lon, lat = saved.lat, kind = "saved" }
@@ -438,6 +446,47 @@ local function request_route()
     M.request()
 end
 
+local function closed()
+    boxing = false
+    update_tick()
+end
+
+local open_box
+
+-- What a box's callback asked for, once the box is no longer open.
+local function follow(action)
+    if action and action.switch then open_box(action.switch) else closed() end
+end
+
+local function stop_choosing()
+    local c = choosing
+    if not c then return end
+    choosing = nil
+    for _, k in ipairs(c.keys) do k:remove() end
+    if c.reopen then open_window() end
+    update_tick()
+end
+
+-- The box goes away and the map takes every key but Enter, which takes
+-- the center, and Esc, which opens `from_box` again.
+local function choose(label, from_box, pick)
+    choosing = { label = label, keys = {}, reopen = win ~= nil }
+    if win then win:close(); win = nil end
+    choosing.keys[1] = ttymap.register_keybind({ id = "directions_take", key = "Enter",
+        label = "Take the map center", invoke = function()
+            stop_choosing()
+            follow(pick(place_of(center_row())))
+        end })
+    choosing.keys[2] = ttymap.register_keybind({ id = "directions_back", key = "Esc",
+        label = "Back to the box", invoke = function()
+            stop_choosing()
+            open_box(from_box)
+        end })
+    boxing = false
+    update_tick()
+    return { close = true }
+end
+
 -- The box for `label`: `pick(place)` and `back()` give its next action.
 local function box(label, pick, back)
     return entry.typing({
@@ -448,12 +497,8 @@ local function box(label, pick, back)
         center = function() return ttymap.map.camera() end,
         pick = function(c) return pick(place_of(c)) end,
         back = back,
+        choose = function(from_box) return choose(label, from_box, pick) end,
     })
-end
-
-local function closed()
-    boxing = false
-    update_tick()
 end
 
 -- The box goes away with Enter or Esc on any path: `done` marks it so.
@@ -495,7 +540,8 @@ local function ask_one(which)
     end, function() return finish(nil) end)
 end
 
-local function open_box(spec)
+open_box = function(spec)
+    stop_choosing()
     boxing = true
     update_tick()
     ttymap.palette.open(spec)
@@ -641,7 +687,8 @@ M.show = show_route
 function M.state()
     return { ends = ends, profile = osrm.PROFILES[profile], route = route, status = status,
              pending = job ~= nil or waiting ~= nil, tick = tick ~= nil, step = step,
-             boxing = boxing, recent = recent, window = win ~= nil, rows = win_rows }
+             boxing = boxing, choosing = choosing and choosing.label, recent = recent,
+             window = win ~= nil, rows = win_rows }
 end
 M.handle_key = handle_key
 M.select = function(i) step = i; go_to_step(i) end

@@ -11,6 +11,12 @@ places used this session, names on screen. Then the same box asks where to,
 and the route comes. Esc in *To* goes back to *From*; Esc in *From* leaves
 everything as it was.
 
+*Map center* is always where the map is now, also after a mouse drag with
+the box open. To move the map first, take *Choose on the map*, also offered
+when a search finds nothing or fails: the box goes away and the map takes
+all its usual keys and the mouse (`c` shows ttymap's crosshair). Enter
+takes the center; Esc goes back to the box, with *From* kept.
+
 A name with 駅, or a word such as Station, Bahnhof or Gare, lists only
 stations, the station itself first; the last row, *Everything else*, lists
 the rest (exits, passages, bus stops). Each row shows as much of the
@@ -41,11 +47,19 @@ In the box:
 | ↑ ↓, Enter | choose a row |
 | Esc | back one step: results → typing → (To → From) → closed |
 
+Choosing on the map:
+
+| Key | What it does |
+| --- | --- |
+| the map's keys, the mouse | move the map |
+| Enter | take the map's center |
+| Esc | back to the box |
+
 In the window:
 
 | Key | What it does |
 | --- | --- |
-| `f`, `t` | change From or To in the box |
+| `f`, `t` | change From or To in the box, or choose it on the map |
 | `m`, ← → | car, bicycle or foot (asks again) |
 | `s` | swap From and To |
 | `j` `k`, ↑ ↓ | move through the turns; the map goes to each |
