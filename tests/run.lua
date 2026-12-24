@@ -287,15 +287,18 @@ do
         end
         return cells
     end
+    -- Arms two cells wide and one row high that touch the center cell, which alone stays open.
     local function on_center(cells)
-        if #cells ~= #entry.CROSS then return false end
-        for i, arm in ipairs(entry.CROSS) do
-            local d = cells[i]
-            if d.c ~= 40 + arm[1] or d.r ~= 12 + arm[2] then return false end
-            -- open in the middle: no arm covers the center cell
-            if d.r == 12 and d.c <= 40 and d.c + #d.t > 40 then return false end
+        local want = { ["38,12"] = true, ["39,12"] = true, ["41,12"] = true, ["42,12"] = true,
+            ["40,11"] = true, ["40,13"] = true }
+        local n = 0
+        for _, d in ipairs(cells) do
+            for i = 0, #d.t - 1 do
+                if not want[(d.c + i) .. "," .. d.r] then return false end
+                n = n + 1
+            end
         end
-        return true
+        return n == 6
     end
     local function row(spec, label)
         for i, it in ipairs(spec.items()) do
