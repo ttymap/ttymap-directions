@@ -148,8 +148,8 @@ function M.box_lines(text)
 end
 
 --- The cross on the map's center, as { col, row, cells } from its cell:
---- solid arms around it, the middle left open.
-M.CROSS = { { -6, 0, "    " }, { 3, 0, "    " }, { 0, -3, " " }, { 0, -2, " " }, { 0, 2, " " }, { 0, 3, " " } }
+--- solid arms that touch it, so that only the cell Enter takes is open.
+M.CROSS = { { -2, 0, "  " }, { 1, 0, "  " }, { 0, -1, " " }, { 0, 1, " " } }
 
 local results_spec
 
