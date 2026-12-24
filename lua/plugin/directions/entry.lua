@@ -124,52 +124,78 @@ end
 --[[
 `ctx`:
   label        "From" or "To"
-  quick()      places for an empty box
+  quick()      places for an empty box, the map's center first
   screen(q)    names on screen that contain q
   cols()       the map's width
   center()     the map's center, for distances
   pick(place)  a place was chosen: returns the box's next action
   back()       Esc in the typing box: returns the box's next action
+  choose(box)  "Choose on the map": returns the box's next action; Esc
+               while choosing comes back to `box`
 ]]
+
+local CHOOSE = { name = "Choose on the map", choose = true }
+
+--- What Enter and Esc do while `label` is chosen on the map.
+function M.choosing_text(label)
+    return label .. ": Enter takes the center · Esc back to the box"
+end
+
+--- `text` in a box of three lines.
+function M.box_lines(text)
+    local bar = string.rep("─", fmt.width(text) + 2)
+    return { "╭" .. bar .. "╮", "│ " .. text .. " │", "╰" .. bar .. "╯" }
+end
+
+--- The cross on the map's center, as { col, row, cells } from its cell:
+--- solid arms around it, the middle left open.
+M.CROSS = { { -6, 0, "    " }, { 3, 0, "    " }, { 0, -3, " " }, { 0, -2, " " }, { 0, 2, " " }, { 0, 3, " " } }
 
 local results_spec
 
 --- The box to type a place in.
 function M.typing(ctx)
-    local rows = {}
-    local function fill(q)
+    local rows, q = {}, ""
+    -- Filled again for each look, so the center row is where the map is.
+    local function fill()
         rows = {}
+        local quick = ctx.quick()
+        table.insert(quick, math.min(2, #quick + 1), CHOOSE)
         if q == "" then
-            for _, c in ipairs(ctx.quick()) do rows[#rows + 1] = c end
+            rows = quick
             return
         end
         rows[1] = { name = "Search the world for “" .. q .. "”", search = q, kind = "Enter" }
-        for _, c in ipairs(M.narrow(ctx.quick(), q)) do rows[#rows + 1] = c end
+        for _, c in ipairs(M.narrow(quick, q)) do rows[#rows + 1] = c end
         for _, c in ipairs(ctx.screen(q)) do rows[#rows + 1] = c end
     end
-    fill("")
-    return {
+    local self
+    self = {
         prompt = ctx.label .. ": ",
         submit_mode = "on_each_key",
-        filter = function(q) fill(q:match("^%s*(.-)%s*$") or "") end,
+        filter = function(s) q = s:match("^%s*(.-)%s*$") or "" end,
         items = function()
+            fill()
             local cols, from, out = ctx.cols(), ctx.center(), {}
             for i, c in ipairs(rows) do out[i] = M.item(c, cols, from) end
             return out
         end,
         execute = function(i)
+            fill()
             local c = rows[i]
             if not c then return { switch = M.typing(ctx) } end
             if c.search then return { switch = results_spec(ctx, c.search) } end
+            if c.choose then return ctx.choose(self) end
             return ctx.pick(c)
         end,
         cancel = function() return ctx.back() end,
     }
+    return self
 end
 
 -- A list of places to choose from, narrowed by typing; Esc runs `back`.
 local function list_spec(ctx, prompt, get, back, extra)
-    local q = ""
+    local q, spec = "", nil
     local function rows()
         local list = M.narrow(get(), q)
         if extra and extra() then
@@ -178,7 +204,7 @@ local function list_spec(ctx, prompt, get, back, extra)
         end
         return list
     end
-    return {
+    spec = {
         prompt = prompt,
         submit_mode = "on_each_key",
         filter = function(s) q = s:match("^%s*(.-)%s*$") or "" end,
@@ -192,10 +218,12 @@ local function list_spec(ctx, prompt, get, back, extra)
             if not c then return { switch = back() } end
             if c.open then return { switch = c.open() } end
             if c.back then return { switch = back() } end
+            if c.choose then return ctx.choose(spec) end
             return ctx.pick(c)
         end,
         cancel = function() return { switch = back() } end,
     }
+    return spec
 end
 
 --- The box of results for `q`: the search runs while it is open.
@@ -227,7 +255,7 @@ function results_spec(ctx, q)
     local self
     local function get()
         drain()
-        if note then return { note } end
+        if note then return { note, CHOOSE } end
         return shown
     end
     local function extra()
