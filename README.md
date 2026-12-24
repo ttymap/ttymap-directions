@@ -105,21 +105,19 @@ and the window's `?` help points to
 [openstreetmap.org/fixthemap](https://www.openstreetmap.org/fixthemap) for a
 wrong road: if a route looks wrong, the map can be fixed there.
 
-Operator contact: **TODO(Kohei): operator email address, required by the FOSSGIS terms**
+Operator contact: [program3152019@gmail.com](mailto:program3152019@gmail.com)
 
 Route data © OpenStreetMap contributors,
 [ODbL](https://www.openstreetmap.org/copyright).
 
 ## Install
 
-ttymap fetches this plugin by default, at the tag it names, so there is
-nothing to do. It needs ttymap 0.11.1 or later (`ttymap-version`).
-
-To turn it off, declare it disabled in your `init.lua`:
+Add it to your `init.lua`; ttymap fetches it on the next start. It needs
+ttymap 0.11.1 or later (`ttymap-version`).
 
 ```lua
 require("ttymap.pack").setup({
-    { "ttymap/ttymap-directions", enabled = false },
+    { "ttymap/ttymap-directions" },
 })
 ```
 
