@@ -383,7 +383,6 @@ local function draw_legs(frame)
                 for _, st in ipairs(l.stops) do frame:point(st[1], st[2], "•", tone) end
                 if l.lon then
                     frame:point(l.lon, l.lat, "●", tone)
-                    frame:label(l.lon, l.lat, l.name, tone)
                 end
             end
         end
@@ -724,6 +723,12 @@ local function move(dir)
     go_to_step(step)
 end
 
+-- The next of the answer's journeys, the first again after the last.
+local function next_journey()
+    if not (route and route.list and #route.list > 1) then return end
+    show(route.list[route.index % #route.list + 1])
+end
+
 local function set_profile(dir)
     profile = (profile - 1 + dir) % #PROFILES + 1
     if ends.from and ends.to then request_route() end
@@ -761,6 +766,7 @@ local function handle_key(key)
     elseif char == "t" then open_box(ask_one("to"))
     elseif char == "s" then swap()
     elseif char == "p" then fly_along()
+    elseif char == "n" then next_journey()
     elseif window.is_close_key(key) then close_window()
     else
         return { ignore = true }
@@ -777,6 +783,7 @@ open_window = function()
             { key = "m, ← →", label = "car, bicycle, foot, train & bus" },
             { key = "s", label = "swap From and To" },
             { key = "j/k, ↑ ↓", label = "move through the turns or legs" },
+            { key = "n", label = "the next train or bus journey" },
             { key = "Enter", label = "go close to the turn or stop" },
             { key = "p", label = "fly along the route (3D)" },
             { key = "C-x", label = "clear the route" },

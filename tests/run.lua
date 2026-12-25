@@ -473,7 +473,18 @@ check("motis url", motis.url("https://api.transitous.org/api/v6/plan", { lon = 1
     "url")
 check("motis url now", motis.url("https://x/plan", { lon = 1, lat = 2 }, { lon = 3, lat = 4 })
     == "https://x/plan?fromPlace=2.000000,1.000000&toPlace=4.000000,3.000000")
-local ber = assert(motis.parse(load("motis-berlin.json"), "Schloss Charlottenburg"))
+-- The journey of `answer` that rides `name`, whichever is chosen.
+local function riding(answer, dest, name)
+    for _, r in ipairs(assert(motis.parse_all(answer, dest))) do
+        for _, l in ipairs(r.legs) do if l.name == name then return r end end
+    end
+end
+local function ride_names(r)
+    local out = {}
+    for _, l in ipairs(r.legs) do if l.mode ~= "WALK" then out[#out + 1] = l.name end end
+    return table.concat(out, ",")
+end
+local ber = assert(riding(load("motis-berlin.json"), "Schloss Charlottenburg", "S3"))
 check("berlin legs, short walks left out", #ber.legs == 7, #ber.legs)
 check("berlin first ride", ber.legs[2].name == "S3" and ber.legs[2].color == "#0066ad", ber.legs[2].name)
 check("berlin toward", ber.legs[2].toward == "S Charlottenburg Bhf", ber.legs[2].toward)
@@ -486,10 +497,10 @@ check("berlin line joins legs", #ber.line > 10 and ber.line[1][2] > 52.5, #ber.l
 check("berlin stops", #ber.legs[2].stops == 5, #ber.legs[2].stops)
 check("berlin step sentence", ber.steps[2].text == "S3 → S Charlottenburg Bhf, off at S+U Zoologischer Garten Bhf",
     ber.steps[2].text)
-local tyo = assert(motis.parse(load("motis-tokyo.json"), "Tokyo Skytree"))
+local tyo = assert(riding(load("motis-tokyo.json"), "Tokyo Skytree", "JK"))
 check("tokyo short walk left out, local time", tyo.legs[1].dep == "09:01", tyo.legs[1].dep)
 check("tokyo line name", tyo.legs[1].name == "JK" and tyo.legs[1].long:find("京浜東北", 1, true) ~= nil, tyo.legs[1].long)
-local osa = assert(motis.parse(load("motis-osaka.json"), "Namba"))
+local osa = assert(riding(load("motis-osaka.json"), "Namba", "サンダーバード4号"))
 local metro
 for _, l in ipairs(osa.legs) do if l.operator == "Osaka Metro" then metro = l end end
 check("osaka trip number becomes the operator", metro and metro.name == "Osaka Metro" and not metro.named,
@@ -523,16 +534,60 @@ do
             end
         end
     end
-    local r = assert(motis.parse(a, "Schloss Charlottenburg"))
+    local r = assert(riding(a, "Schloss Charlottenburg", "S3"))
     check("spring forward mid-journey", r.legs[2].dep == "01:54" and r.legs[#r.legs].arr == "03:24",
         r.legs[2].dep .. " " .. r.legs[#r.legs].arr)
 end
 do
     local saved = zone.DIRS
     zone.DIRS = {}
-    local r = assert(motis.parse(load("motis-berlin.json"), "Schloss Charlottenburg"))
+    local r = assert(riding(load("motis-berlin.json"), "Schloss Charlottenburg", "S3"))
     check("no zone files: UTC, said so", r.utc and r.legs[2].dep == "08:05", r.legs[2].dep)
     zone.DIRS = saved
+end
+
+-- Which journey: arrival plus 5 minutes a change, trains with a fare of
+-- their own only when they gain more than the margin.
+do
+    local function chosen(file, dest) return assert(motis.parse(load(file), dest)) end
+    local t9 = chosen("motis-tokyo.json", "Tokyo Skytree")
+    check("one change and four minutes more over two changes", ride_names(t9) == "JO,Z" and t9.transfers == 1, ride_names(t9))
+    local sky = chosen("motis-tokyo-skytree.json", "Tokyo Skytree")
+    check("skytree: no limited express, no bullet train", ride_names(sky) == "JO,Z", ride_names(sky))
+    local ueno = chosen("motis-tokyo-ueno.json", "Ueno")
+    check("ueno: not the Yamabiko", ride_names(ueno) == "JR" and ueno.legs[#ueno.legs].arr == "13:58", ride_names(ueno))
+    local osaka = chosen("motis-tokyo-osaka.json", "Ōsaka")
+    check("osaka: the Nozomi, nothing else goes", ride_names(osaka):find("^のぞみ73号") ~= nil, ride_names(osaka))
+    local b = chosen("motis-berlin.json", "Schloss Charlottenburg")
+    check("berlin: one change", ride_names(b) == "S5,M45", ride_names(b))
+    local a = load("motis-tokyo-skytree.json").itineraries
+    check("toll limited express has a fare", motis.paid(a[1]))
+    check("bullet train has a fare", motis.paid(a[2]))
+    check("Hanzomon express has none", not motis.paid(a[3]))
+    check("a named train has a fare", motis.paid({ legs = { { mode = "REGIONAL_RAIL", routeShortName = "サンダーバード4号" } } }))
+    local late = load("motis-tokyo-late.json").itineraries[1]
+    check("Keio's limited express has none", not motis.paid(late))
+    local order = motis.order({
+        { startTime = "2027-01-07T00:00:00Z", endTime = "2027-01-07T00:30:00Z", transfers = 0, legs = {}, id = "early" },
+        { startTime = "2027-01-07T00:05:00Z", endTime = "2027-01-07T00:30:00Z", transfers = 0, legs = {}, id = "late" },
+        { startTime = "2027-01-07T00:00:00Z", endTime = "2027-01-07T00:26:00Z", transfers = 1, legs = {}, id = "change" },
+    })
+    check("same score: later departure", order[1].id == "late" and order[2].id == "early" and order[3].id == "change",
+        order[1].id .. order[2].id .. order[3].id)
+    local all = assert(motis.parse_all(load("motis-tokyo-skytree.json"), "Tokyo Skytree"))
+    check("journeys counted", all[1].index == 1 and all[2].index == 2 and all[1].count == #all, #all)
+    local seen, double = {}, nil
+    for i, r in ipairs(all) do
+        local k = ride_names(r) .. "|" .. r.legs[1].from .. "|" .. r.legs[#r.legs].to
+        if i > 1 and seen[k] and k ~= (ride_names(all[1]) .. "|" .. all[1].legs[1].from .. "|" .. all[1].legs[#all[1].legs].to) then double = k end
+        seen[k] = true
+    end
+    check("no doubles", double == nil, double)
+    check("doubles left out", #all < #load("motis-tokyo-skytree.json").itineraries, #all)
+    local nine = assert(motis.parse_all(load("motis-tokyo.json"), "Tokyo Skytree"))
+    local best, later = ride_names(nine[1]), 0
+    for i = 2, #nine do if ride_names(nine[i]) == best then later = later + 1 end end
+    check("later trains of the best line kept", later >= 1, later)
 end
 
 local function lines_of(items)
@@ -564,6 +619,8 @@ do
     check("transit window boards S3", joined:find("09:05 S+U Alexanderplatz Bhf", 1, true) ~= nil, joined)
     check("transit window line and way", joined:find("S3 → S Charlottenburg Bhf", 1, true) ~= nil, joined)
     check("transit summary", joined:find("09:01–09:35   34 min   2 changes", 1, true) ~= nil, joined)
+    check("which of how many", out[1]:find(ber.index .. " of " .. ber.count, 1, true) ~= nil, out[1])
+    check("next journey key", joined:find("n next", 1, true) ~= nil, joined)
 end
 for _, size in ipairs({ { 38, 40 }, { 38, 26 }, { 38, 12 }, { 38, 7 } }) do
     local w, h = size[1], size[2]

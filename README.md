@@ -40,9 +40,19 @@ older ttymap does not say, and the window then fits its lines to 10 rows.
 
 ## Trains and buses
 
-`m` or ← → reaches *train & bus*, the fourth mode, as the others: the
-journey leaving now that arrives first, from
-[Transitous](https://transitous.org/). The window shows when it leaves and
+`m` or ← → reaches *train & bus*, the fourth mode, as the others: a
+journey leaving now, from [Transitous](https://transitous.org/). Of the
+journeys it answers, the one chosen arrives first when each change counts
+as five minutes more, and a later one wins a tie. A bullet train or a
+train with a fare of its own (Transitous's `HIGHSPEED_RAIL` and
+`LONG_DISTANCE`, a name with 有料 or "Toll", a train's own name and
+number such as りょうもう 17号) counts as fifteen minutes more, so it is
+chosen only when it saves more than that or nothing else goes. A fare the
+answer does not show cannot be told, and such a train counts as any other.
+`n` goes through the other journeys of the same answer, best first (`2 of
+8` at the top), without asking again; journeys riding the same lines
+between the same stops as a better one, only later, are left out, except
+the later trains of the best one. The window shows when it leaves and
 arrives, how long it takes and how many changes, then each leg: a ride
 boards (time and stop), names its line and where it goes (`S3 → S
 Charlottenburg Bhf`), and leaves (time, stop and how many stops); a walk
@@ -60,8 +70,9 @@ On the map each ride is drawn in its line's color, made lighter on the
 dark style or darker on the bright one where it would not stand out; in
 3D a dark edge (light on the bright style) outlines it, so it shows over
 water and buildings. Walks are thinner, dashed on the flat map. Every stop
-is a dot; where a line is boarded, its name. `j` and `k` move through the
-legs, and the map shows each whole; `p` flies along the journey.
+is a dot, a larger one where a line is boarded, so the map keeps its own
+station names. `j` and `k` move through the legs, and the map shows each
+whole; `p` flies along the journey.
 
 When Transitous finds no journey, is slow (more than 3 s), cannot be
 reached or refuses, the window says which. ttymap gives up on an answer
@@ -102,6 +113,7 @@ In the window:
 | `s` | swap From and To |
 | `j` `k`, ↑ ↓ | move through the turns or legs; the map goes to each |
 | Enter on a turn or leg | go close to it |
+| `n` | the next train or bus journey of the answer, the first again after the last |
 | `p` | fly along the route in 3D: the window hides until the flight ends, Esc or any map key stops it, and the window comes back on the same turn |
 | `C-x` | clear the route and both ends |
 | `q`, Esc | close; the route stays on the map until cleared |
