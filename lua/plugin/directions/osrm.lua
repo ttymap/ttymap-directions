@@ -13,7 +13,7 @@ local function coord(p) return string.format("%.6f,%.6f", p.lon, p.lat) end
 
 function M.url(base, profile, from, to)
     local url = base:gsub("{profile}", profile)
-    return url .. coord(from) .. ";" .. coord(to) .. "?overview=full&geometries=polyline6&steps=true"
+    return url .. coord(from) .. ";" .. coord(to) .. "?overview=full&geometries=polyline6&steps=true&alternatives=2"
 end
 
 --- Google's encoded polyline with `precision` decimals, as `{ lon, lat }` pairs.
@@ -122,18 +122,9 @@ function M.arrow(step)
     return ARROW[step.maneuver.modifier] or "↑"
 end
 
---- The route out of an OSRM answer: `{ distance, duration, line = { {lon, lat}, ... },
---- steps = { { text, arrow, distance, duration, lon, lat, type, exit, mode, name, ref }, ... } }`,
---- or nil and a short reason.
-function M.parse(answer, dest)
-    if type(answer) ~= "table" then return nil, "unreadable answer" end
-    if answer.code ~= "Ok" then
-        if answer.code == "NoRoute" then return nil, "no route between these places" end
-        if answer.code == "NoSegment" then return nil, "no road near one of the places" end
-        return nil, tostring(answer.message or answer.code or "unknown error")
-    end
-    local r = type(answer.routes) == "table" and answer.routes[1]
-    if type(r) ~= "table" or type(r.geometry) ~= "string" then return nil, "no route between these places" end
+-- One route of the answer: `{ distance, duration, line = { {lon, lat}, ... },
+-- steps = { { text, arrow, distance, duration, lon, lat, type, exit, mode, name, ref }, ... } }`.
+local function build(r, dest)
     local route = {
         distance = tonumber(r.distance) or 0,
         duration = tonumber(r.duration) or 0,
@@ -163,6 +154,32 @@ function M.parse(answer, dest)
         end
     end
     return route
+end
+
+--- Every route of an OSRM answer as `build` makes it, the best first, each
+--- with its `index`, the `count` and the `list`; or nil and a short reason.
+function M.parse_all(answer, dest)
+    if type(answer) ~= "table" then return nil, "unreadable answer" end
+    if answer.code ~= "Ok" then
+        if answer.code == "NoRoute" then return nil, "no route between these places" end
+        if answer.code == "NoSegment" then return nil, "no road near one of the places" end
+        return nil, tostring(answer.message or answer.code or "unknown error")
+    end
+    local out = {}
+    for _, r in ipairs(type(answer.routes) == "table" and answer.routes or {}) do
+        if type(r) == "table" and type(r.geometry) == "string" then out[#out + 1] = build(r, dest) end
+    end
+    if #out == 0 then return nil, "no route between these places" end
+    for i, r in ipairs(out) do
+        r.index, r.count, r.list = i, #out, out
+    end
+    return out
+end
+
+--- The best route of the answer (`parse_all`'s first), or nil and why.
+function M.parse(answer, dest)
+    local all, why = M.parse_all(answer, dest)
+    return all and all[1], why
 end
 
 function M.distance(m)

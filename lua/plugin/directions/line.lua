@@ -239,4 +239,24 @@ function M.readable(hex, bright)
     return bright and "#000000" or "#ffffff"
 end
 
+M.DIM = 3 -- contrast of a route not chosen, against the style's background
+
+--- `hex` mixed toward the style's background until it stands no more than
+--- `ratio`:1 against it, so it keeps its hue but recedes; nil for a name.
+function M.dim(hex, bright, ratio)
+    local rx, gx, bx = hex:match("^#(%x%x)(%x%x)(%x%x)$")
+    if not rx then return nil end
+    local r, g, b = tonumber(rx, 16), tonumber(gx, 16), tonumber(bx, 16)
+    local back = BACK[bright == true]
+    local bg = bright and { 255, 255, 255 } or { 0x15, 0x1a, 0x2c }
+    local c = { r, g, b }
+    for i = 0, 20 do
+        local f = i / 20
+        c = { r + (bg[1] - r) * f, g + (bg[2] - g) * f, b + (bg[3] - b) * f }
+        local l = luminance(c[1], c[2], c[3])
+        if (math.max(l, back) + 0.05) / (math.min(l, back) + 0.05) <= ratio then break end
+    end
+    return string.format("#%02x%02x%02x", math.floor(c[1] + 0.5), math.floor(c[2] + 0.5), math.floor(c[3] + 0.5))
+end
+
 return M

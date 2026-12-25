@@ -17,10 +17,17 @@ M.CHANGE = 5 * 60 -- seconds a change weighs, as if it arrived that much later
 -- has nothing beside it.
 M.PAID_MARGIN = 15 * 60
 
---- The request for a journey leaving now, or at `time` (ISO with its offset).
-function M.url(base, from, to, time)
+-- What MOTIS rides for train only and bus only. RAIL is every train up to
+-- the subway; monorails are OTHER there, and trams and funiculars are
+-- called trains too. Ferries, planes and aerial lifts only with both.
+M.MODES = { train = "RAIL,TRAM,FUNICULAR,OTHER", bus = "BUS,COACH" }
+
+--- The request for a journey leaving now, or at `time` (ISO with its
+--- offset), by `kind` ("train" or "bus", nil for both).
+function M.url(base, from, to, time, kind)
     local url = string.format("%s?fromPlace=%.6f,%.6f&toPlace=%.6f,%.6f", base, from.lat, from.lon, to.lat, to.lon)
     if time then url = url .. "&time=" .. time:gsub("%+", "%%2B") end
+    if M.MODES[kind] then url = url .. "&transitModes=" .. M.MODES[kind] end
     return url
 end
 

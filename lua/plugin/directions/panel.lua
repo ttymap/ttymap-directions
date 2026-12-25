@@ -117,11 +117,15 @@ function M.lines(st, width, rows)
     local blank = { span("", "muted") }
     local head, tail, turns = {}, {}, nil
     local function add(list, line, drop) list[#list + 1] = { line = line, drop = drop } end
-    add(head, blank, 1)
+    local route = st.route
+    if route and (route.count or 1) > 1 and not st.pending and not st.status then
+        add(head, { span(cut(" " .. route.index .. " of " .. route.count .. "   n next", width), "muted") }, 4)
+    else
+        add(head, blank, 1)
+    end
     add(head, { span(" " .. cut(st.from and st.from.name or "—", width - 1), "body") }, 4)
     add(head, { span(" → ", "muted"), span(cut(st.to and st.to.name or "—", width - 3), "body") }, 4)
     add(head, blank, 1)
-    local route = st.route
     if st.pending then
         add(head, { span(" Finding the way…", "muted") })
     elseif st.status then
@@ -272,8 +276,12 @@ function M.transit_lines(st, width, rows)
     local head, tail = {}, {}
     local function add(list, line, drop) list[#list + 1] = { line = line, drop = drop } end
     local route = st.route
+    local title = st.profile_name and (" " .. st.profile_name) or ""
     if route and (route.count or 1) > 1 and not st.pending and not st.status then
-        add(head, { span(cut(" " .. route.index .. " of " .. route.count .. "   n next", width), "muted") }, 4)
+        title = title .. (title ~= "" and "   " or " ") .. route.index .. " of " .. route.count .. "   n next"
+    end
+    if title ~= "" then
+        add(head, { span(cut(title, width), "muted") }, 4)
     else
         add(head, blank, 1)
     end

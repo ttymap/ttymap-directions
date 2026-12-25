@@ -20,8 +20,11 @@ local fmt = require "ttymap.fmt"
 
 local M = {}
 
-local PROFILES = { "car", "bike", "foot", "transit" }
-local PROFILE_NAME = { car = "car", bike = "bicycle", foot = "foot", transit = "train & bus" }
+local PROFILES = { "car", "bike", "foot", "transit", "train", "bus" }
+local PROFILE_NAME =
+    { car = "car", bike = "bicycle", foot = "foot", transit = "train & bus", train = "train", bus = "bus" }
+-- The journeys by Transitous, with what MOTIS is asked to ride (nil: all).
+local JOURNEY = { transit = true, train = "train", bus = "bus" }
 local CREDIT = "Directions: OSRM by FOSSGIS, © OpenStreetMap contributors"
 local TRANSIT_CREDIT = "Journeys: Transitous (transitous.org/sources), © OpenStreetMap contributors"
 -- Transitous asks every client to name itself, its version and a contact.
@@ -48,6 +51,7 @@ local recent = {} -- places chosen this session, newest first
 ---@field legs? table[] a journey's, from motis
 ---@field list? directions.Route[]
 ---@field index? integer
+---@field count? integer
 ---@field leaves? number
 ---@field lod table
 ---@field box number[]
@@ -152,7 +156,7 @@ end
 
 local function transit(url) return url:find(settings.transit_url, 1, true) == 1 end
 
-local function send(url, dest)
+local function send(url, dest, kind)
     last_request.now, last_request.os = ttymap.now(), os.time()
     local j
     if transit(url) then
@@ -162,7 +166,7 @@ local function send(url, dest)
     else
         j = ttymap.http.fetch(url)
     end
-    job = { job = j, url = url, dest = dest, sent = ttymap.now() }
+    job = { job = j, url = url, dest = dest, kind = kind, sent = ttymap.now() }
 end
 
 -- FOSSGIS asks for at most one request a second.
@@ -175,7 +179,8 @@ local function request()
         update_tick()
         return
     end
-    local url = profile_name() == "transit" and motis.url(settings.transit_url, a, b)
+    local kind = JOURNEY[profile_name()]
+    local url = kind and motis.url(settings.transit_url, a, b, nil, kind ~= true and kind or nil)
         or osrm.url(settings.url, profile_name(), a, b)
     local hit = memo[url]
     local j = journeys[url]
@@ -192,22 +197,33 @@ local function request()
             fail(hit.err)
         end
     elseif may_send() then
-        send(url, b.name)
+        send(url, b.name, profile_name())
     else
-        waiting = { url = url, dest = b.name }
+        waiting = { url = url, dest = b.name, kind = profile_name() }
     end
     update_tick()
 end
 
+-- No journey by `kind`: train only and bus only name the mode with both,
+-- and say whether it found one when its answer is kept.
+local function nothing_found(kind)
+    if kind ~= "train" and kind ~= "bus" then return "No train or bus journey found between these places." end
+    local text = "No " .. kind .. " journey found between these places"
+    local both = journeys[motis.url(settings.transit_url, ends.from, ends.to)]
+    if not both then return text .. "; try train & bus." end
+    if both.route then return text .. ", but by train & bus there is one." end
+    return text .. "."
+end
+
 local function drain_route()
     if waiting and not job and may_send() then
-        send(waiting.url, waiting.dest)
+        send(waiting.url, waiting.dest, waiting.kind)
         waiting = nil
     end
     if not job then return end
     local body, err = job.job:try_take()
     if not body and not err then return end
-    local url, dest = job.url, job.dest
+    local url, dest, kind = job.url, job.dest, job.kind
     job = nil
     if err and transit(url) then
         if err:match("^http 429") then
@@ -244,8 +260,9 @@ local function drain_route()
         keep(url, { route = r })
         show(r)
     elseif transit(url) and why == "no train or bus journey found" then
-        keep(url, { err = "No train or bus journey found between these places." })
-        fail("No train or bus journey found between these places.")
+        local text = nothing_found(kind)
+        keep(url, { err = text })
+        fail(text)
     else
         keep(url, { err = "No route: " .. tostring(why) .. "." })
         fail("No route: " .. tostring(why) .. ".")
@@ -446,6 +463,14 @@ local function draw(frame)
     local cam = frame:camera()
     local mpc = mpc_of(frame, cam)
     local k = line.level_for(mpc)
+    -- The router's other routes, thin and in the route's color dimmed, under the chosen one.
+    local other = line.dim(settings.color, ttymap.opt.render.style == "bright", line.DIM) or "muted"
+    for _, o in ipairs(route.list or {}) do
+        if o ~= route then
+            o.lod = o.lod or line.levels(o.line)
+            frame:polyline(o.lod:get(cam.mode == "3d" and math.max(0, k - 2) or k), other)
+        end
+    end
     if cam.mode == "3d" then
         -- The ground near the camera is finer than at its pivot.
         local k3 = math.max(0, k - 2)
@@ -805,7 +830,7 @@ local function build_items(width)
         tostring(slow),
     }, "|")
     if cache.key == key then return cache.items end
-    local journey = (route and route.legs) or (not route and profile_name() == "transit")
+    local journey = (route and route.legs) or (not route and JOURNEY[profile_name()])
     local lines = journey and panel.transit_lines or panel.lines
     local items, selected = lines({
         from = ends.from,
@@ -816,7 +841,7 @@ local function build_items(width)
         pending = job ~= nil or waiting ~= nil,
         slow = slow,
         profile = route and route.profile,
-        profile_name = route and PROFILE_NAME[route.profile],
+        profile_name = PROFILE_NAME[route and route.profile or profile_name()],
     }, width, win_rows)
     cache.key, cache.items, cache.selected = key, items, selected
     return items
@@ -828,7 +853,7 @@ local function move(dir)
     go_to_step(step)
 end
 
--- The next of the answer's journeys, the first again after the last.
+-- The next of the answer's journeys or routes, the first again after the last.
 local function next_journey()
     if not (route and route.list and #route.list > 1) then return end
     show(route.list[route.index % #route.list + 1])
@@ -906,10 +931,10 @@ open_window = function()
         place = "right",
         keys = {
             { key = "f / t", label = "change From / To" },
-            { key = "m, ← →", label = "car, bicycle, foot, train & bus" },
+            { key = "m, ← →", label = "car, bicycle, foot, train & bus, train, bus" },
             { key = "s", label = "swap From and To" },
             { key = "j/k, ↑ ↓", label = "move through the turns or legs" },
-            { key = "n", label = "the next train or bus journey" },
+            { key = "n", label = "the next route or journey" },
             { key = "Enter", label = "go close to the turn or stop" },
             { key = "p", label = "fly along the route (3D)" },
             { key = "C-x", label = "clear the route" },
