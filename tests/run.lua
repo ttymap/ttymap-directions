@@ -3,6 +3,7 @@
 --   DIRECTIONS_ROOT=<repo> ttymap --headless -c 'dofile(os.getenv("DIRECTIONS_ROOT") .. "/tests/run.lua")'
 -- It exits 0 when all pass.
 
+---@diagnostic disable: duplicate-set-field -- the tests stand in for functions of ttymap and of the plugin
 local root = assert(os.getenv("DIRECTIONS_ROOT"), "set DIRECTIONS_ROOT to the repository")
 package.path = root .. "/lua/?.lua;" .. root .. "/lua/?/init.lua;" .. package.path
 local osrm = require "plugin.directions.osrm"
@@ -229,6 +230,7 @@ check("narrow", #entry.narrow({ { name = "Yurakucho" }, { name = "Tokyo" } }, "Y
 do
     local out, _, all = search("tokyo-ja")
     local stations, rest = entry.split(out, all, { { name = "東京駅", kind = "entrance" } })
+    assert(stations and rest and all)
     check("split stations only", #stations > 0 and (function()
         for _, c in ipairs(stations) do
             if c.kind ~= "station" then return false end
@@ -338,7 +340,8 @@ do
         tick = fn
         return { remove = function() end }
     end
-    local opened, keys, live, fetched = nil, {}, 0, {}
+    local opened ---@type table? the spec the palette was last opened with
+    local keys, live, fetched = {}, 0, {}
     local cam = { lon = 139.7671, lat = 35.6812, zoom = 15 }
     ttymap.palette.open = function(spec) opened = spec end
     ttymap.register_keybind = function(spec)
@@ -407,7 +410,7 @@ do
     end
 
     d.open()
-    local from_box = opened
+    local from_box = assert(opened)
     from_box.filter("")
     check("box: From offers choosing", row(from_box, "Choose on the map") == 2)
     local action = from_box.execute(2)
@@ -453,6 +456,7 @@ do
     for _, k in ipairs({ "f", "t" }) do
         opened = nil
         d.handle_key({ code = "Char", char = k })
+        assert(opened)
         opened.filter("")
         opened.execute(row(opened, "Choose on the map"))
         check("window " .. k .. " leads to choosing", d.state().choosing == (k == "f" and "From" or "To"))

@@ -35,8 +35,27 @@ local ends = { from = nil, to = nil } -- { name, lon, lat } each
 local profile = 1
 local step = 0 -- the selected turn in the window, 0 for none
 local boxing = false -- the search box is open
+---@class directions.Choosing
+---@field label string
+---@field keys table
+---@field reopen boolean
+---@type directions.Choosing?
 local choosing = nil -- { label, keys, reopen } while an end is chosen on the map
 local recent = {} -- places chosen this session, newest first
+---@class directions.Route
+---@field line number[][]
+---@field steps table[]
+---@field legs? table[] a journey's, from motis
+---@field list? directions.Route[]
+---@field index? integer
+---@field leaves? number
+---@field lod table
+---@field box number[]
+---@field cum number[]
+---@field profile string
+---@field runs? table
+---@field normals? table
+---@type directions.Route?
 local route = nil -- osrm.parse's, with lod, cum, box, profile
 local job = nil -- { job, url, dest } while a route is fetched
 local status = nil -- a quiet line: why there is no route
@@ -50,7 +69,7 @@ local GUESS_ROWS = 10
 local win_rows = GUESS_ROWS
 -- The window may grow past a side column's usual 60 % to show more turns.
 local SIZE = { height = 40 }
-local want_fit = false
+local want_fit = false ---@type boolean|number[] true: the route's box
 local last_request = { now = -math.huge, os = 0 }
 local waiting = nil -- a request held back by the rate limit
 local memo, memo_order = {}, {}
@@ -237,7 +256,8 @@ end
 -- The map
 ------------------------------------------------------------
 local function go_to_step(i)
-    local s = route and route.steps[i]
+    if not route then return end
+    local s = route.steps[i]
     if not s then return end
     local leg = route.legs and route.legs[i]
     if leg and #leg.line >= 2 then
@@ -268,6 +288,7 @@ end
 -- serves views of 4 * 2^k to 8 * 2^k metres a cell, and a dot is half
 -- a cell's width.
 local function runs(k)
+    ---@cast route -nil
     route.runs = route.runs or {}
     if not route.runs[k] then
         local pts = route.lod:get(k)
@@ -309,6 +330,7 @@ local function normals_of(pts)
 end
 
 local function normals(k)
+    ---@cast route -nil
     route.normals = route.normals or {}
     if not route.normals[k] then route.normals[k] = normals_of(route.lod:get(k)) end
     return route.normals[k]
@@ -358,6 +380,7 @@ end
 -- flat map's band does, so they show over water and buildings too. Walks one dot, dashed on the flat map. Every stop a dot,
 -- the boarding one with the line's name; the selected leg on top.
 local function draw_legs(frame)
+    ---@cast route -nil
     local cam = frame:camera()
     local mpc = mpc_of(frame, cam)
     local k = line.level_for(mpc)
@@ -413,6 +436,7 @@ local function draw_legs(frame)
 end
 
 local function draw(frame)
+    ---@cast route -nil
     if route.legs then
         draw_legs(frame)
         local s = win and route.steps[step]
@@ -446,6 +470,7 @@ end
 -- While an end is chosen: a cross on the point Enter takes, open in the
 -- middle, and a box above the bottom row saying what Enter and Esc do.
 local function draw_choosing(frame)
+    ---@cast choosing -nil
     local text = entry.choosing_text(choosing.label)
     if not frame.text_at then -- ttymap before 0.14
         frame:text_anchored("bottom", 1, text, "muted", { front = true })
@@ -901,7 +926,7 @@ open_window = function()
         end,
         handle_key = handle_key,
     }
-    local sized = { width = SIZE.width, height = SIZE.height }
+    local sized = { width = SIZE.width, height = SIZE.height } ---@type table<string, any>
     for k, v in pairs(spec) do
         sized[k] = v
     end

@@ -77,7 +77,7 @@ end
 local function change(s, i)
     local m, w, d, j = s:match("^,M(%d+)%.(%d)%.(%d)()", i)
     if not m then return nil end
-    local t = 7200
+    local t = 7200 ---@type number?
     if s:sub(j, j) == "/" then
         t, j = hms(s, j + 1)
         if not t then return nil end

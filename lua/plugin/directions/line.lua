@@ -218,9 +218,9 @@ local BACK = { [false] = luminance(0x15, 0x1a, 0x2c), [true] = 1 }
 --- on the bright one, until it stands 3:1 against the background; a
 --- color name stays as it is.
 function M.readable(hex, bright)
-    local r, g, b = hex:match("^#(%x%x)(%x%x)(%x%x)$")
-    if not r then return hex end
-    r, g, b = tonumber(r, 16), tonumber(g, 16), tonumber(b, 16)
+    local rx, gx, bx = hex:match("^#(%x%x)(%x%x)(%x%x)$")
+    if not rx then return hex end
+    local r, g, b = tonumber(rx, 16), tonumber(gx, 16), tonumber(bx, 16)
     local to, back = bright and 0 or 255, BACK[bright == true]
     for i = 0, 10 do
         local f = i / 10
