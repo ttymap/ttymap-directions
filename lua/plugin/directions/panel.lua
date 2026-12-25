@@ -181,4 +181,153 @@ function M.lines(st, width, rows)
     return items, selected, turns
 end
 
+local function plural(n, word) return string.format("%d %s%s", n, word, n == 1 and "" or "s") end
+
+-- The summary of a journey in `room` columns: times, length, changes,
+-- closer together and then without the changes when it does not fit.
+local function summary(route, room)
+    local first, last = route.legs[1], route.legs[#route.legs]
+    local times = first.dep .. "–" .. last.arr .. (last.arr_day > 0 and (" +" .. last.arr_day) or "")
+        .. (route.utc and " UTC" or "")
+    local dur, changes = osrm.duration(route.duration), plural(route.transfers, "change")
+    for _, sep in ipairs({ "   ", "  " }) do
+        if fmt.width(times .. sep .. dur .. sep .. changes) <= room then
+            return { span(" " .. times, "accent"), span(sep .. dur, "accent"), span(sep .. changes, "muted") }
+        end
+    end
+    return { span(" " .. cut(times .. "  " .. dur, room), "accent") }
+end
+
+-- A leg's lines: a ride boards, names its line and where it goes, and
+-- leaves; a walk is one line. A line marks the next day before a time
+-- that falls on it.
+local function leg_lines(l, width, day)
+    local out = {}
+    local function at(time, d, text, style, after)
+        if d > day.shown then
+            day.shown = d
+            out[#out + 1] = { span("       " .. (d == 1 and "── next day ──" or ("── day +" .. d .. " ──")), "muted") }
+        end
+        after = after or ""
+        local name = cut(text, width - 7 - fmt.width(after))
+        out[#out + 1] = { span(" " .. time .. " ", style), span(name, style), span(after, "muted") }
+    end
+    if l.mode == "WALK" then
+        out[1] = { span(cut("       · walk " .. osrm.distance(l.distance) .. ", " .. osrm.duration(l.duration), width), "muted") }
+        return out
+    end
+    at(l.dep, l.dep_day, l.from, "body")
+    local name = cut(l.name, width - 7)
+    local line = { span("       ", "muted"), span(name, "accent") }
+    local room = width - 7 - fmt.width(name)
+    if l.toward ~= "" and room > 4 then line[3] = span(cut(" → " .. l.toward, room), "muted") end
+    out[#out + 1] = line
+    local n = #l.stops + 1
+    at(l.arr, l.arr_day, l.to, "muted", "  · " .. plural(n, "stop"))
+    return out
+end
+
+--- The window for a journey by train and bus: the ends, the times, then
+--- one item per leg, fitted to `rows` as `lines` fits turns: blank lines,
+--- the sentence, the keys and the ends give way first, then the legs
+--- scroll to keep the selected one whole; and the selected item.
+function M.transit_lines(st, width, rows)
+    local blank = { span("", "muted") }
+    local head, tail = {}, {}
+    local function add(list, line, drop) list[#list + 1] = { line = line, drop = drop } end
+    add(head, blank, 1)
+    add(head, { span(" " .. cut(st.from and st.from.name or "—", width - 1), "body") }, 4)
+    add(head, { span(" → ", "muted"), span(cut(st.to and st.to.name or "—", width - 3), "body") }, 4)
+    add(head, blank, 1)
+    local route = st.route
+    local flat = {}  -- { line, leg } each
+    if st.pending then
+        add(head, { span(st.slow and " Transitous is slow to answer…" or " Asking Transitous…", "muted") })
+    elseif st.status then
+        for _, l in ipairs(fmt.wrap(st.status, width - 1, 3)) do add(head, { span(" " .. l, "muted") }) end
+    elseif route then
+        add(head, summary(route, width - 1))
+        local s = route.steps[st.step or 0]
+        add(head, { span(" " .. cut(s and s.text or "", width - 1), "muted") }, 2)
+        add(head, blank, 1)
+        local day = { shown = 0 }
+        for i, l in ipairs(route.legs) do
+            for _, line in ipairs(leg_lines(l, width, day)) do flat[#flat + 1] = { line = line, leg = i } end
+        end
+    end
+    add(tail, blank, 1)
+    add(tail, foot_line(), 3)
+
+    local function count(list, level)
+        local n = 0
+        for _, l in ipairs(list) do if not l.drop or l.drop > level then n = n + 1 end end
+        return n
+    end
+    local level = 0
+    while level < 4 and rows - count(head, level) - count(tail, level) < math.min(#flat, 6) do
+        level = level + 1
+    end
+    local items, selected = {}, nil
+    for _, l in ipairs(head) do
+        if not l.drop or l.drop > level then items[#items + 1] = { l.line } end
+    end
+    local room = math.max(1, rows - #items - count(tail, level))
+    local sel = st.step and st.step > 0 and st.step or nil
+    local a, b
+    for i, f in ipairs(flat) do
+        if f.leg == sel then a, b = a or i, i end
+    end
+    local top, marks = 1, room >= 5
+    if #flat > room then
+        top = offsets[route] or 1
+        if a then
+            local m = marks and 1 or 0
+            if b > top + room - 1 - m then top = b - room + 1 + m end
+            if a < top + m then top = a - m end
+        end
+        top = math.max(1, math.min(top, #flat - room + 1))
+        offsets[route] = top
+    end
+    local last = math.min(#flat, top + room - 1)
+    local function hidden(from, to)
+        local seen, n = {}, 0
+        for i = from, to do
+            if not seen[flat[i].leg] then seen[flat[i].leg] = true; n = n + 1 end
+        end
+        return n
+    end
+    local group
+    for i = top, last do
+        local f = flat[i]
+        if marks and i == top and top > 1 and f.leg ~= sel then
+            items[#items + 1] = { { span(string.format(" ↑ %d more", hidden(1, top)), "muted") } }
+            group = nil
+        elseif marks and i == last and last < #flat and f.leg ~= sel then
+            items[#items + 1] = { { span(string.format(" ↓ %d more", hidden(last, #flat)), "muted") } }
+            group = nil
+        else
+            if not group or group.leg ~= f.leg then
+                group = { leg = f.leg }
+                items[#items + 1] = group
+                if f.leg == sel then selected = #items end
+            end
+            group[#group + 1] = f.line
+        end
+    end
+    for _, it in ipairs(items) do it.leg = nil end
+    for _, l in ipairs(tail) do
+        if not l.drop or l.drop > level then items[#items + 1] = { l.line } end
+    end
+    local lines = 0
+    for i, it in ipairs(items) do
+        lines = lines + #it
+        if lines > rows then
+            for k = #items, i, -1 do items[k] = nil end
+            if selected and selected >= i then selected = nil end
+            break
+        end
+    end
+    return items, selected
+end
+
 return M

@@ -426,6 +426,193 @@ do
     check("room to breathe", text(items[1]) == "" and text(items[4]) == "", text(items[1]))
 end
 
+-- Local times: the rule closing a zone file, and the instants the
+-- clock changes at.
+local zone = require "plugin.directions.zone"
+zone.DIRS = { root .. "/tests/fixtures/zoneinfo" }
+local function at(iso, tz)
+    local t = zone.epoch(iso)
+    local off = zone.offset(tz, t)
+    if not off then return nil end
+    return os.date("!%Y-%m-%d %H:%M", t + off)
+end
+check("epoch", zone.epoch("1970-01-02T00:00:00Z") == 86400 and zone.epoch("2027-01-07T14:55:00Z") == 1799333700,
+    zone.epoch("2027-01-07T14:55:00Z"))
+check("footer of a zone file", zone.rule_of("Europe/Berlin") == "CET-1CEST,M3.5.0,M10.5.0/3", zone.rule_of("Europe/Berlin"))
+check("no zone file", zone.offset("Mars/Olympus", 0) == nil)
+check("no climbing out of the zone files", zone.rule_of("../../run.lua") == nil)
+check("berlin winter", at("2027-01-07T08:05:00Z", "Europe/Berlin") == "2027-01-07 09:05")
+check("berlin before spring forward", at("2027-03-28T00:59:00Z", "Europe/Berlin") == "2027-03-28 01:59",
+    at("2027-03-28T00:59:00Z", "Europe/Berlin"))
+check("berlin spring forward", at("2027-03-28T01:00:00Z", "Europe/Berlin") == "2027-03-28 03:00",
+    at("2027-03-28T01:00:00Z", "Europe/Berlin"))
+check("berlin before fall back", at("2027-10-31T00:59:00Z", "Europe/Berlin") == "2027-10-31 02:59",
+    at("2027-10-31T00:59:00Z", "Europe/Berlin"))
+check("berlin fall back", at("2027-10-31T01:00:00Z", "Europe/Berlin") == "2027-10-31 02:00",
+    at("2027-10-31T01:00:00Z", "Europe/Berlin"))
+check("new york before spring forward", at("2027-03-14T06:59:00Z", "America/New_York") == "2027-03-14 01:59",
+    at("2027-03-14T06:59:00Z", "America/New_York"))
+check("new york spring forward", at("2027-03-14T07:00:00Z", "America/New_York") == "2027-03-14 03:00",
+    at("2027-03-14T07:00:00Z", "America/New_York"))
+check("new york before fall back", at("2027-11-07T05:59:00Z", "America/New_York") == "2027-11-07 01:59",
+    at("2027-11-07T05:59:00Z", "America/New_York"))
+check("new york fall back", at("2027-11-07T06:00:00Z", "America/New_York") == "2027-11-07 01:00",
+    at("2027-11-07T06:00:00Z", "America/New_York"))
+check("tokyo has no summer time", at("2027-07-01T15:30:00Z", "Asia/Tokyo") == "2027-07-02 00:30",
+    at("2027-07-01T15:30:00Z", "Asia/Tokyo"))
+check("southern summer", zone.offset_by("AEST-10AEDT,M10.1.0,M4.1.0/3", zone.epoch("2027-01-07T00:00:00Z")) == 11 * 3600)
+check("southern winter", zone.offset_by("AEST-10AEDT,M10.1.0,M4.1.0/3", zone.epoch("2027-07-07T00:00:00Z")) == 10 * 3600)
+check("quoted names, hours past 24", zone.offset_by("<-04>4<-03>,M9.1.6/24,M4.1.6/24",
+    zone.epoch("2027-01-07T00:00:00Z")) == -3 * 3600)
+
+-- Trains and buses: MOTIS answers from Transitous.
+local motis = require "plugin.directions.motis"
+check("motis url", motis.url("https://api.transitous.org/api/v6/plan", { lon = 13.4132, lat = 52.5219 },
+    { lon = 13.2957, lat = 52.5209 }, "2027-01-07T09:00:00+01:00")
+    == "https://api.transitous.org/api/v6/plan?fromPlace=52.521900,13.413200&toPlace=52.520900,13.295700&time=2027-01-07T09:00:00%2B01:00",
+    "url")
+check("motis url now", motis.url("https://x/plan", { lon = 1, lat = 2 }, { lon = 3, lat = 4 })
+    == "https://x/plan?fromPlace=2.000000,1.000000&toPlace=4.000000,3.000000")
+local ber = assert(motis.parse(load("motis-berlin.json"), "Schloss Charlottenburg"))
+check("berlin legs, short walks left out", #ber.legs == 7, #ber.legs)
+check("berlin first ride", ber.legs[2].name == "S3" and ber.legs[2].color == "#0066ad", ber.legs[2].name)
+check("berlin toward", ber.legs[2].toward == "S Charlottenburg Bhf", ber.legs[2].toward)
+check("berlin local time", ber.legs[2].dep == "09:05" and ber.legs[2].arr == "09:18", ber.legs[2].dep)
+check("berlin common suffix dropped", ber.legs[2].from == "S+U Alexanderplatz Bhf", ber.legs[2].from)
+check("berlin bus number stays", ber.legs[6].name == "309", ber.legs[6].name)
+check("berlin walk", ber.legs[1].mode == "WALK" and math.floor(ber.legs[1].distance + 0.5) == 240, ber.legs[1].distance)
+check("berlin one step a leg", #ber.steps == #ber.legs, #ber.steps)
+check("berlin line joins legs", #ber.line > 10 and ber.line[1][2] > 52.5, #ber.line)
+check("berlin stops", #ber.legs[2].stops == 5, #ber.legs[2].stops)
+check("berlin step sentence", ber.steps[2].text == "S3 → S Charlottenburg Bhf, off at S+U Zoologischer Garten Bhf",
+    ber.steps[2].text)
+local tyo = assert(motis.parse(load("motis-tokyo.json"), "Tokyo Skytree"))
+check("tokyo short walk left out, local time", tyo.legs[1].dep == "09:01", tyo.legs[1].dep)
+check("tokyo line name", tyo.legs[1].name == "JK" and tyo.legs[1].long:find("京浜東北", 1, true) ~= nil, tyo.legs[1].long)
+local osa = assert(motis.parse(load("motis-osaka.json"), "Namba"))
+local metro
+for _, l in ipairs(osa.legs) do if l.operator == "Osaka Metro" then metro = l end end
+check("osaka trip number becomes the operator", metro and metro.name == "Osaka Metro" and not metro.named,
+    metro and metro.name)
+check("osaka toward", metro and metro.toward == "住之江公園", metro and metro.toward)
+check("osaka named train stays", osa.legs[2].name == "サンダーバード4号" or osa.legs[2].mode == "WALK", osa.legs[2].name)
+local late = assert(motis.parse(load("motis-tokyo-late.json"), "Hachiōji"))
+check("late leaves before midnight", late.legs[1].dep == "23:56" and late.legs[1].dep_day == 0, late.legs[1].dep)
+check("late arrives after midnight", late.legs[#late.legs].arr == "01:10" and late.legs[#late.legs].arr_day == 1,
+    late.legs[#late.legs].arr)
+check("late ends", late.leaves == zone.epoch("2027-01-07T14:55:00Z"), late.leaves)
+local gujo = assert(motis.parse(load("motis-gujo-obuse.json"), "Obuse"))
+local rides, names = 0, {}
+for _, l in ipairs(gujo.legs) do
+    if l.mode ~= "WALK" then rides = rides + 1; names[#names + 1] = l.name end
+end
+check("five changes", gujo.transfers == 5 and rides == 6, gujo.transfers)
+check("country names", table.concat(names, ",") == "郡上八幡白鳥線,長良川鉄道,JR,しなの25号,長野電鉄,長野電鉄",
+    table.concat(names, ","))
+check("night at Suzaka", gujo.legs[#gujo.legs].arr_day == 1, gujo.legs[#gujo.legs].arr_day)
+check("no itinerary", motis.parse(load("motis-nothing.json")) == nil)
+check("no itinerary says so", select(2, motis.parse(load("motis-nothing.json"))) == "no train or bus journey found")
+do
+    -- The Berlin answer moved to the night the clocks go forward.
+    local a = load("motis-berlin.json")
+    local shift = zone.epoch("2027-03-28T00:50:00Z") - zone.epoch("2027-01-07T08:01:00Z")
+    for _, it in ipairs(a.itineraries) do
+        for _, l in ipairs(it.legs) do
+            for _, k in ipairs({ "startTime", "endTime" }) do
+                l[k] = os.date("!%Y-%m-%dT%H:%M:%SZ", zone.epoch(l[k]) + shift)
+            end
+        end
+    end
+    local r = assert(motis.parse(a, "Schloss Charlottenburg"))
+    check("spring forward mid-journey", r.legs[2].dep == "01:54" and r.legs[#r.legs].arr == "03:24",
+        r.legs[2].dep .. " " .. r.legs[#r.legs].arr)
+end
+do
+    local saved = zone.DIRS
+    zone.DIRS = {}
+    local r = assert(motis.parse(load("motis-berlin.json"), "Schloss Charlottenburg"))
+    check("no zone files: UTC, said so", r.utc and r.legs[2].dep == "08:05", r.legs[2].dep)
+    zone.DIRS = saved
+end
+
+local function lines_of(items)
+    local out = {}
+    for _, it in ipairs(items) do
+        for _, l in ipairs(it) do
+            local t = {}
+            for _, sp in ipairs(l) do t[#t + 1] = sp.text end
+            out[#out + 1] = table.concat(t)
+        end
+    end
+    return out
+end
+local function fit_all(out, width, rows)
+    if #out > rows then return false, #out .. " lines" end
+    for _, l in ipairs(out) do if fmt.width(l) > width then return false, l end end
+    return true
+end
+local function window(route, from, to, step, w, h, extra)
+    local st = { from = { name = from }, to = { name = to }, route = route, step = step }
+    for k, v in pairs(extra or {}) do st[k] = v end
+    local items, sel = panel.transit_lines(st, w, h)
+    return lines_of(items), sel, items
+end
+do
+    local out = window(ber, "Alexanderplatz", "Schloss Charlottenburg", 0, 38, 40)
+    local joined = table.concat(out, "\n")
+    check("transit window fits", fit_all(out, 38, 40), joined)
+    check("transit window boards S3", joined:find("09:05 S+U Alexanderplatz Bhf", 1, true) ~= nil, joined)
+    check("transit window line and way", joined:find("S3 → S Charlottenburg Bhf", 1, true) ~= nil, joined)
+    check("transit summary", joined:find("09:01–09:35   34 min   2 changes", 1, true) ~= nil, joined)
+end
+for _, size in ipairs({ { 38, 40 }, { 38, 26 }, { 38, 12 }, { 38, 7 } }) do
+    local w, h = size[1], size[2]
+    local ok_all, seen = true, true
+    for step = 0, #gujo.steps do
+        local out, sel, items = window(gujo, "郡上八幡 城下町プラザ前の長い名前のある停留所", "小布施", step, w, h)
+        local ok, why = fit_all(out, w, h)
+        if not ok then ok_all = false; check(string.format("gujo fits %dx%d step %d", w, h, step), false, why) break end
+        if step > 0 and h >= 12 and not sel then seen = false end
+        if sel and step > 0 and h >= 12 then
+            local t = table.concat(lines_of({ items[sel] }), "\n")
+            local l = gujo.legs[step]
+            if not t:find(l.mode == "WALK" and "walk" or l.dep, 1, true) then
+                seen = false
+                check("gujo selected item " .. step, false, t)
+            end
+        end
+    end
+    check(string.format("gujo fits %dx%d", w, h), ok_all)
+    check(string.format("gujo selected leg shown %dx%d", w, h), seen)
+end
+do
+    local out = window(gujo, "郡上八幡", "小布施", 0, 38, 40)
+    local joined = table.concat(out, "\n")
+    check("gujo next day marked", joined:find("next day", 1, true) ~= nil, joined)
+    check("gujo summary next day", joined:find("17:09–05:46 +1", 1, true) ~= nil, joined)
+    check("gujo operator and way", joined:find("長良川鉄道 → 美濃太田", 1, true) ~= nil, joined)
+    check("gujo no trip numbers", not joined:find("%d%d%d%d%d%d"), joined)
+end
+do
+    local out = window(nil, "A", "B", 0, 38, 20, { status = "No train or bus journey found between these places." })
+    check("transit status shown", table.concat(out, " "):find("No train or bus journey found", 1, true) ~= nil)
+    out = window(nil, "A", "B", 0, 38, 20, { pending = true, slow = true })
+    check("transit slow shown", table.concat(out, " "):find("slow", 1, true) ~= nil, table.concat(out, "|"))
+end
+
+-- Line colors readable on the map's style.
+check("dark blue lightened on dark", line.readable("#0066ad", false) ~= "#0066ad", line.readable("#0066ad", false))
+check("dark blue kept on bright", line.readable("#0066ad", true) == "#0066ad", line.readable("#0066ad", true))
+check("yellow darkened on bright", line.readable("#ffdd3a", true) ~= "#ffdd3a", line.readable("#ffdd3a", true))
+check("yellow kept on dark", line.readable("#ffdd3a", false) == "#ffdd3a")
+check("readable keeps names", line.readable("muted", false) == "muted")
+do
+    -- 0.001 degrees of latitude is 110.54 m: dashes of 10 m, gaps of 10 m.
+    local d = line.dashes({ { 0, 0 }, { 0, 0.0005 }, { 0, 0.001 } }, 10)
+    check("dashes", #d == 6, #d)
+    local first = d[1]
+    check("dash length", math.abs((first[#first][2] - first[1][2]) * 110540 - 10) < 1e-6)
+end
 
 print(string.format("%d passed, %d failed", passed, failed))
 os.exit(failed == 0 and 0 or 1)

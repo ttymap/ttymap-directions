@@ -2,7 +2,8 @@
 -- on the map, flat and 3D, its distance and time, and the list of
 -- turns. The ends are entered in ttymap's own search box; a window at
 -- the side shows the route once there is one. Routes come from OSRM
--- (FOSSGIS by default), one request per route asked for.
+-- (FOSSGIS by default), journeys by train and bus from MOTIS
+-- (Transitous), one request per route asked for.
 
 local options = require "ttymap.options"
 local location = require "ttymap.location"
@@ -10,6 +11,7 @@ local attribution = require "ttymap.attribution"
 local geo = require "ttymap.geo"
 local window = require "ttymap.window"
 local osrm = require "plugin.directions.osrm"
+local motis = require "plugin.directions.motis"
 local line = require "plugin.directions.line"
 local flight = require "plugin.directions.flight"
 local entry = require "plugin.directions.entry"
@@ -18,8 +20,13 @@ local fmt = require "ttymap.fmt"
 
 local M = {}
 
-local PROFILE_NAME = { car = "car", bike = "bicycle", foot = "foot" }
+local PROFILES = { "car", "bike", "foot", "transit" }
+local PROFILE_NAME = { car = "car", bike = "bicycle", foot = "foot", transit = "train & bus" }
 local CREDIT = "Directions: OSRM by FOSSGIS, © OpenStreetMap contributors"
+local TRANSIT_CREDIT = "Journeys: Transitous (transitous.org/sources), © OpenStreetMap contributors"
+-- Transitous asks every client to name itself, its version and a contact.
+local USER_AGENT = "ttymap-directions/0.1 (https://github.com/ttymap/ttymap-directions)"
+local SLOW = 3            -- seconds: a journey still not here is slow
 local RECENT = 8
 
 local settings
@@ -47,6 +54,7 @@ local want_fit = false
 local last_request = { now = -math.huge, os = 0 }
 local waiting = nil       -- a request held back by the rate limit
 local memo, memo_order = {}, {}
+local journeys = {}       -- Transitous answers by URL, for the session
 local open_window, stop_flight
 
 ------------------------------------------------------------
@@ -71,7 +79,7 @@ end
 ------------------------------------------------------------
 -- Routes
 ------------------------------------------------------------
-local function profile_name() return osrm.PROFILES[profile] end
+local function profile_name() return PROFILES[profile] end
 
 local function clear_route()
     route, status = nil, nil
@@ -95,7 +103,8 @@ local function show(r, dest_name)
         { lon = a[1], lat = a[2], glyph = "●", color = settings.color },
         { lon = b[1], lat = b[2], glyph = "◆", color = settings.color },
     })
-    if not credit then credit = attribution.add(CREDIT) end
+    if credit then credit:remove() end
+    credit = attribution.add(r.legs and TRANSIT_CREDIT or CREDIT)
     want_fit = true
     step = 0
     if not follower and not win then open_window() end
@@ -113,15 +122,19 @@ local function remember(url, value)
     while #memo_order > 8 do memo[table.remove(memo_order, 1)] = nil end
 end
 
+local function transit(url) return url:find(settings.transit_url, 1, true) == 1 end
+
 local function send(url, dest)
     last_request.now, last_request.os = ttymap.now(), os.time()
     local j
-    if settings.cache_secs > 0 then
+    if transit(url) then
+        j = ttymap.http.fetch(url, { headers = { ["User-Agent"] = USER_AGENT } })
+    elseif settings.cache_secs > 0 then
         j = ttymap.http.fetch_cached(url, settings.cache_secs)
     else
         j = ttymap.http.fetch(url)
     end
-    job = { job = j, url = url, dest = dest }
+    job = { job = j, url = url, dest = dest, sent = ttymap.now() }
 end
 
 -- FOSSGIS asks for at most one request a second.
@@ -133,8 +146,12 @@ local function request()
     local a, b = ends.from, ends.to
     clear_route()
     if not (a and b) then update_tick(); return end
-    local url = osrm.url(settings.url, profile_name(), a, b)
+    local url = profile_name() == "transit" and motis.url(settings.transit_url, a, b)
+        or osrm.url(settings.url, profile_name(), a, b)
     local hit = memo[url]
+    local j = journeys[url]
+    -- A journey "now" is good until it leaves; then it is asked again.
+    if j and (j.err or (j.route.leaves or 0) > os.time()) then hit = j elseif j then journeys[url] = nil end
     if hit then
         if hit.route then show(hit.route, b.name) else fail(hit.err) end
     elseif may_send() then
@@ -155,6 +172,18 @@ local function drain_route()
     if not body and not err then return end
     local url, dest = job.url, job.dest
     job = nil
+    if err and transit(url) then
+        if err:match("^http 429") then
+            fail("Transitous asks to slow down (" .. err .. "); try again in a while.")
+        elseif err:match("^http") then
+            fail("Transitous refused the journey (" .. err .. ").")
+        elseif err:lower():find("timeout") or err:lower():find("timed out") then
+            fail("Transitous did not answer in time; try again later.")
+        else
+            fail("No answer from Transitous (" .. err .. ").")
+        end
+        return
+    end
     if err then
         -- OSRM answers NoRoute and NoSegment with HTTP 400, and the
         -- fetch drops the body that says which.
@@ -170,12 +199,16 @@ local function drain_route()
     end
     local answer, perr = ttymap.json.parse(body)
     local r, why = nil, perr
-    if answer then r, why = osrm.parse(answer, dest) end
+    if answer then r, why = (transit(url) and motis or osrm).parse(answer, dest) end
+    local keep = transit(url) and function(u, v) journeys[u] = v end or remember
     if r then
-        remember(url, { route = r })
+        keep(url, { route = r })
         show(r, dest)
+    elseif transit(url) and why == "no train or bus journey found" then
+        keep(url, { err = "No train or bus journey found between these places." })
+        fail("No train or bus journey found between these places.")
     else
-        remember(url, { err = "No route: " .. tostring(why) .. "." })
+        keep(url, { err = "No route: " .. tostring(why) .. "." })
         fail("No route: " .. tostring(why) .. ".")
     end
 end
@@ -186,15 +219,23 @@ end
 local function go_to_step(i)
     local s = route and route.steps[i]
     if not s then return end
+    local leg = route.legs and route.legs[i]
+    if leg and #leg.line >= 2 then
+        leg.box = leg.box or line.box(leg.line)
+        want_fit = leg.box
+        return
+    end
     local cam = ttymap.map.camera()
     ttymap.map.fly({ lon = s.lon, lat = s.lat, zoom = math.max(cam.zoom, 16) }, { duration = 0.4 })
 end
 
-local function fit(frame)
+local function fit(frame, box)
     local cols, rows = frame:area_width(), frame:area_height()
     -- The window covers the right of the map: fit the route beside it.
     local open = win and math.max(20, cols - win_width - 4) or cols
-    local cam = line.fit(route.box, open, rows, 0.85)
+    local cam = line.fit(box, open, rows, 0.85)
+    -- A short leg is not worth more than a street's view.
+    cam.zoom = math.min(cam.zoom, 17)
     if win then
         local dots = 256 * 2 ^ cam.zoom
         cam.lon = cam.lon + (cols - open) / 2 * 2 / dots * 360
@@ -233,21 +274,24 @@ local function view_box(frame, cam, mpc)
     return { cam.lon - dlon, cam.lat - dlat, cam.lon + dlon, cam.lat + dlat }
 end
 
--- Unit normals of the line of level `k`, in metres east and north: the
--- way to move each point to draw the line beside itself.
+-- Unit normals of `pts`, in metres east and north: the way to move each
+-- point to draw the line beside itself.
+local function normals_of(pts)
+    local out, n = {}, #pts
+    for i = 1, n do
+        local a, b = pts[math.max(1, i - 1)], pts[math.min(n, i + 1)]
+        local c = math.cos(math.rad(pts[i][2]))
+        local dx, dy = (b[1] - a[1]) * c, b[2] - a[2]
+        local len = math.sqrt(dx * dx + dy * dy)
+        out[i] = len > 0 and { -dy / len, dx / len } or { 0, 0 }
+    end
+    return out
+end
+
 local function normals(k)
     route.normals = route.normals or {}
     if not route.normals[k] then
-        local pts = route.lod:get(k)
-        local out, n = {}, #pts
-        for i = 1, n do
-            local a, b = pts[math.max(1, i - 1)], pts[math.min(n, i + 1)]
-            local c = math.cos(math.rad(pts[i][2]))
-            local dx, dy = (b[1] - a[1]) * c, b[2] - a[2]
-            local len = math.sqrt(dx * dx + dy * dy)
-            out[i] = len > 0 and { -dy / len, dx / len } or { 0, 0 }
-        end
-        route.normals[k] = out
+        route.normals[k] = normals_of(route.lod:get(k))
     end
     return route.normals[k]
 end
@@ -255,13 +299,12 @@ end
 -- In 3D a dot covers more ground the farther it is, so the line is drawn
 -- again on each side by a dot's width at that point's distance from the
 -- eye: three dots thick near and far.
-local function draw_3d(frame, k)
+-- With `edge`, one more line on each side in that color outlines it.
+local function draw_3d(frame, pts, nor, color, edge)
     local eye = frame:eye()
-    local pts = route.lod:get(k)
-    if not eye then frame:polyline(pts, settings.color); return end
-    local nor = normals(k)
+    if not eye then frame:polyline(pts, color); return end
     local per_metre = 2 * math.tan(math.rad(eye.fov / 2)) / frame:area_width() / 2 * settings.width_3d
-    local left, right = {}, {}
+    local left, right, outer_l, outer_r = {}, {}, {}, {}
     local ex, ey = eye.lon, eye.lat
     local cos_e = math.cos(math.rad(ey))
     for i, p in ipairs(pts) do
@@ -272,20 +315,95 @@ local function draw_3d(frame, k)
         local dlon, dlat = nor[i][1] * off / (111320 * c), nor[i][2] * off / 110540
         left[i] = { p[1] + dlon, p[2] + dlat }
         right[i] = { p[1] - dlon, p[2] - dlat }
+        outer_l[i] = { p[1] + 2 * dlon, p[2] + 2 * dlat }
+        outer_r[i] = { p[1] - 2 * dlon, p[2] - 2 * dlat }
     end
-    frame:polyline(pts, settings.color)
-    frame:polyline(left, settings.color)
-    frame:polyline(right, settings.color)
+    if edge then
+        frame:polyline(outer_l, edge)
+        frame:polyline(outer_r, edge)
+    end
+    frame:polyline(pts, color)
+    frame:polyline(left, color)
+    frame:polyline(right, color)
+end
+
+local function mpc_of(frame, cam)
+    return frame:meters_per_cell() or (40075016 * math.cos(math.rad(cam.lat)) / (2 ^ cam.zoom * 128))
+end
+
+-- A journey. Rides three dots wide in their line's color, toned to stand
+-- 3:1 on the style; in 3D, where nothing clears the map round a line,
+-- a line of the style's background on each side outlines them, as the
+-- flat map's band does, so they show over water and buildings too. Walks one dot, dashed on the flat map. Every stop a dot,
+-- the boarding one with the line's name; the selected leg on top.
+local function draw_legs(frame)
+    local cam = frame:camera()
+    local mpc = mpc_of(frame, cam)
+    local k = line.level_for(mpc)
+    local three = cam.mode == "3d"
+    local bright = ttymap.opt.render.style == "bright"
+    local order = {}
+    for i in ipairs(route.legs) do
+        if i ~= step then order[#order + 1] = i end
+    end
+    if route.legs[step] then order[#order + 1] = step end
+    for _, i in ipairs(order) do
+        local l = route.legs[i]
+        if #l.line >= 2 then
+            l.lod = l.lod or line.levels(l.line)
+            local kk = three and math.max(0, k - 2) or k
+            local pts = l.lod:get(kk)
+            if l.mode == "WALK" then
+                if three then
+                    frame:polyline(pts, "muted")
+                else
+                    for _, d in ipairs(line.dashes(pts, mpc)) do frame:polyline(d, "muted") end
+                end
+            else
+                local tone = line.readable(l.color or settings.color, bright)
+                if three then
+                    l.normals = l.normals or {}
+                    l.normals[kk] = l.normals[kk] or normals_of(pts)
+                    draw_3d(frame, pts, l.normals[kk], tone, bright and "#ffffff" or "#151a2c")
+                else
+                    local dot = mpc / 2
+                    local dlon = dot / (111320 * math.cos(math.rad(pts[1][2])))
+                    local dlat = dot / 110540
+                    local east, north = {}, {}
+                    for n, p in ipairs(pts) do
+                        east[n] = { p[1] + dlon, p[2] }
+                        north[n] = { p[1], p[2] + dlat }
+                    end
+                    frame:polyline(pts, tone)
+                    if settings.bold then
+                        frame:polyline(east, tone)
+                        frame:polyline(north, tone)
+                    end
+                end
+                for _, st in ipairs(l.stops) do frame:point(st[1], st[2], "•", tone) end
+                if l.lon then
+                    frame:point(l.lon, l.lat, "●", tone)
+                    frame:label(l.lon, l.lat, l.name, tone)
+                end
+            end
+        end
+    end
 end
 
 local function draw(frame)
+    if route.legs then
+        draw_legs(frame)
+        local s = win and route.steps[step]
+        if s then frame:point(s.lon, s.lat, "◉", "accent") end
+        return
+    end
     local cam = frame:camera()
-    local mpc = frame:meters_per_cell() or (40075016 * math.cos(math.rad(cam.lat)) / (2 ^ cam.zoom * 128))
+    local mpc = mpc_of(frame, cam)
     local k = line.level_for(mpc)
     if cam.mode == "3d" then
         -- The ground near the camera is finer than at its pivot.
         local k3 = math.max(0, k - 2)
-        if settings.bold then draw_3d(frame, k3) else frame:polyline(route.lod:get(k3), settings.color) end
+        if settings.bold then draw_3d(frame, route.lod:get(k3), normals(k3), settings.color) else frame:polyline(route.lod:get(k3), settings.color) end
     else
         local box = view_box(frame, cam, mpc)
         local sets = runs(k)
@@ -337,7 +455,11 @@ function on_tick(frame)
     if choosing then draw_choosing(frame) end
     drain_route()
     if route then
-        if want_fit then want_fit = false; fit(frame) end
+        if want_fit then
+            local box = want_fit == true and route.box or want_fit
+            want_fit = false
+            fit(frame, box)
+        end
         draw(frame)
     end
     update_tick()
@@ -581,12 +703,15 @@ end
 local cache = { key = nil, items = nil, selected = nil }
 
 local function build_items(width)
+    local slow = job ~= nil and ttymap.now() - job.sent > SLOW
     local key = table.concat({ width, win_rows, step, profile, tostring(route), tostring(status),
-        tostring(job), tostring(waiting), tostring(ends.from), tostring(ends.to) }, "|")
+        tostring(job), tostring(waiting), tostring(ends.from), tostring(ends.to), tostring(slow) }, "|")
     if cache.key == key then return cache.items end
-    local items, selected = panel.lines({
+    local journey = (route and route.legs) or (not route and profile_name() == "transit")
+    local lines = journey and panel.transit_lines or panel.lines
+    local items, selected = lines({
         from = ends.from, to = ends.to, route = route, step = step, status = status,
-        pending = job ~= nil or waiting ~= nil,
+        pending = job ~= nil or waiting ~= nil, slow = slow,
         profile = route and route.profile, profile_name = route and PROFILE_NAME[route.profile],
     }, width, win_rows)
     cache.key, cache.items, cache.selected = key, items, selected
@@ -600,7 +725,7 @@ local function move(dir)
 end
 
 local function set_profile(dir)
-    profile = (profile - 1 + dir) % #osrm.PROFILES + 1
+    profile = (profile - 1 + dir) % #PROFILES + 1
     if ends.from and ends.to then request_route() end
 end
 
@@ -649,10 +774,10 @@ open_window = function()
         place = "right",
         keys = {
             { key = "f / t", label = "change From / To" },
-            { key = "m, ← →", label = "car, bicycle or foot" },
+            { key = "m, ← →", label = "car, bicycle, foot, train & bus" },
             { key = "s", label = "swap From and To" },
-            { key = "j/k, ↑ ↓", label = "move through the turns" },
-            { key = "Enter", label = "go close to the turn" },
+            { key = "j/k, ↑ ↓", label = "move through the turns or legs" },
+            { key = "Enter", label = "go close to the turn or stop" },
             { key = "p", label = "fly along the route (3D)" },
             { key = "C-x", label = "clear the route" },
             { key = "q / Esc", label = "close (the route stays)" },
@@ -698,7 +823,7 @@ end
 function M.route(from, to, by)
     ends.from = { name = from.name, lon = from.lon, lat = from.lat }
     ends.to = { name = to.name, lon = to.lon, lat = to.lat }
-    for i, p in ipairs(osrm.PROFILES) do
+    for i, p in ipairs(PROFILES) do
         if p == by then profile = i end
     end
     remember_place(ends.from)
@@ -711,7 +836,7 @@ M.open, M.clear, M.fly_along, M.stop_flight = directions, clear_all, fly_along, 
 M.show = show_route
 --- What the plugin holds, for tests and scripts.
 function M.state()
-    return { ends = ends, profile = osrm.PROFILES[profile], route = route, status = status,
+    return { ends = ends, profile = PROFILES[profile], route = route, status = status,
              pending = job ~= nil or waiting ~= nil, tick = tick ~= nil, step = step,
              boxing = boxing, choosing = choosing and choosing.label, recent = recent,
              window = win ~= nil, rows = win_rows }
@@ -723,6 +848,7 @@ function M.setup(opts)
     settings = options.merge({
         key = "D",
         url = osrm.DEFAULT_URL,
+        transit_url = motis.DEFAULT_URL,
         color = (ttymap.opt.render.style == "bright") and "#af00af" or "#ff5fff",
         cache_secs = 0,
         fly_secs = false,   -- false: by the route's length (flight.seconds)

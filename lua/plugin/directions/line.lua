@@ -162,4 +162,62 @@ function M.cumulative(points, distance)
     return cum
 end
 
+--- `pts` cut into dashes `len` metres long, with gaps as long between.
+function M.dashes(pts, len)
+    local out, cur, on, left = {}, { pts[1] }, true, len
+    for i = 2, #pts do
+        local a, b = pts[i - 1], pts[i]
+        local c = math.cos(math.rad((a[2] + b[2]) / 2))
+        local dx, dy = (b[1] - a[1]) * 111320 * c, (b[2] - a[2]) * 110540
+        local seg, pos = math.sqrt(dx * dx + dy * dy), 0
+        while seg - pos > left do
+            pos = pos + left
+            local f = pos / seg
+            local p = { a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f }
+            if on then
+                cur[#cur + 1] = p
+                out[#out + 1] = cur
+            else
+                cur = { p }
+            end
+            on, left = not on, len
+        end
+        left = left - (seg - pos)
+        if on then cur[#cur + 1] = b end
+    end
+    if on and #cur >= 2 then out[#out + 1] = cur end
+    return out
+end
+
+local function luminance(r, g, b)
+    local function ch(c)
+        c = c / 255
+        return c <= 0.03928 and c / 12.92 or ((c + 0.055) / 1.055) ^ 2.4
+    end
+    return 0.2126 * ch(r) + 0.7152 * ch(g) + 0.0722 * ch(b)
+end
+
+-- The styles' backgrounds: dark #151a2c, bright white.
+local BACK = { [false] = luminance(0x15, 0x1a, 0x2c), [true] = 1 }
+
+--- `hex` ("#rrggbb") mixed toward white on the dark style, toward black
+--- on the bright one, until it stands 3:1 against the background; a
+--- color name stays as it is.
+function M.readable(hex, bright)
+    local r, g, b = hex:match("^#(%x%x)(%x%x)(%x%x)$")
+    if not r then return hex end
+    r, g, b = tonumber(r, 16), tonumber(g, 16), tonumber(b, 16)
+    local to, back = bright and 0 or 255, BACK[bright == true]
+    for i = 0, 10 do
+        local f = i / 10
+        local c = { r + (to - r) * f, g + (to - g) * f, b + (to - b) * f }
+        local l = luminance(c[1], c[2], c[3])
+        if (math.max(l, back) + 0.05) / (math.min(l, back) + 0.05) >= 3 then
+            if i == 0 then return hex end
+            return string.format("#%02x%02x%02x", math.floor(c[1] + 0.5), math.floor(c[2] + 0.5), math.floor(c[3] + 0.5))
+        end
+    end
+    return bright and "#000000" or "#ffffff"
+end
+
 return M
