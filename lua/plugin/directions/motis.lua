@@ -10,8 +10,8 @@ local M = {}
 
 M.DEFAULT_URL = "https://api.transitous.org/api/v6/plan"
 
-M.SHORT_WALK = 20  -- metres: a walk shorter than this is no leg of its own
-M.CHANGE = 5 * 60  -- seconds a change weighs, as if it arrived that much later
+M.SHORT_WALK = 20 -- metres: a walk shorter than this is no leg of its own
+M.CHANGE = 5 * 60 -- seconds a change weighs, as if it arrived that much later
 -- Seconds a journey on a train with a fare of its own must gain to be
 -- chosen: the Yamabiko to Ueno gains 11 minutes, the Nozomi to Osaka
 -- has nothing beside it.
@@ -101,7 +101,9 @@ function M.order(list)
         if a.dep ~= b.dep then return a.dep > b.dep end
         return a.i < b.i
     end)
-    for i, o in ipairs(out) do out[i] = o.it end
+    for i, o in ipairs(out) do
+        out[i] = o.it
+    end
     return out
 end
 
@@ -126,8 +128,10 @@ local function rides_key(it)
     local out = {}
     for _, l in ipairs(it.legs) do
         if type(l) == "table" and l.mode ~= "WALK" then
-            out[#out + 1] = table.concat({ line_name(l) or l.agencyName or "", l.from and l.from.name or "",
-                l.to and l.to.name or "" }, ">")
+            out[#out + 1] = table.concat(
+                { line_name(l) or l.agencyName or "", l.from and l.from.name or "", l.to and l.to.name or "" },
+                ">"
+            )
         end
     end
     return table.concat(out, "|")
@@ -135,8 +139,12 @@ end
 
 local function sentence(l, dest)
     if l.mode == "WALK" then
-        return string.format("Walk %s, %s, to %s", osrm.distance(l.distance), osrm.duration(l.duration),
-            l.last and (dest or "the destination") or l.to)
+        return string.format(
+            "Walk %s, %s, to %s",
+            osrm.distance(l.distance),
+            osrm.duration(l.duration),
+            l.last and (dest or "the destination") or l.to
+        )
     end
     local way = l.toward ~= "" and (l.name .. " → " .. l.toward) or l.name
     return way .. ", off at " .. l.to
@@ -155,14 +163,23 @@ local function build(it, dest)
         if suffix and name:sub(-#suffix) == suffix then name = name:sub(1, -#suffix - 1) end
         return name
     end
-    local route = { duration = tonumber(it.duration) or 0, transfers = tonumber(it.transfers) or 0,
-                    distance = 0, line = {}, legs = {}, steps = {}, leaves = zone.epoch(it.startTime or "") }
+    local route = {
+        duration = tonumber(it.duration) or 0,
+        transfers = tonumber(it.transfers) or 0,
+        distance = 0,
+        line = {},
+        legs = {},
+        steps = {},
+        leaves = zone.epoch(it.startTime or ""),
+    }
     local day0
     local function clock(iso, p)
         local t = zone.epoch(iso or "")
         if not t then return "", 0 end
         local off = zone.offset(type(p) == "table" and p.tz, t)
-        if not off then route.utc, off = true, 0 end
+        if not off then
+            route.utc, off = true, 0
+        end
         local day = (t + off) // 86400
         day0 = day0 or day
         return os.date("!%H:%M", t + off), day - day0
@@ -175,12 +192,22 @@ local function build(it, dest)
         if not walk or dist >= M.SHORT_WALK or #legs == 1 then
             local name = not walk and line_name(l)
             local leg = {
-                mode = l.mode, name = name or l.agencyName or "", named = name ~= nil,
-                long = l.routeLongName or "", operator = l.agencyName or "",
-                toward = stop({ name = l.headsign }), color = l.routeColor and ("#" .. l.routeColor) or nil,
-                from = stop(l.from), to = stop(l.to), stops = {},
-                distance = dist, duration = tonumber(l.duration) or 0, line = pts, last = i == #legs,
-                lon = l.from and l.from.lon, lat = l.from and l.from.lat,
+                mode = l.mode,
+                name = name or l.agencyName or "",
+                named = name ~= nil,
+                long = l.routeLongName or "",
+                operator = l.agencyName or "",
+                toward = stop({ name = l.headsign }),
+                color = l.routeColor and ("#" .. l.routeColor) or nil,
+                from = stop(l.from),
+                to = stop(l.to),
+                stops = {},
+                distance = dist,
+                duration = tonumber(l.duration) or 0,
+                line = pts,
+                last = i == #legs,
+                lon = l.from and l.from.lon,
+                lat = l.from and l.from.lat,
             }
             leg.dep, leg.dep_day = clock(l.startTime, l.from)
             leg.arr, leg.arr_day = clock(l.endTime, l.to)
@@ -190,9 +217,16 @@ local function build(it, dest)
             route.legs[#route.legs + 1] = leg
             route.distance = route.distance + dist
             route.steps[#route.steps + 1] = {
-                text = sentence(leg, dest), arrow = walk and "·" or "■",
-                distance = dist, duration = leg.duration, lon = leg.lon, lat = leg.lat,
-                type = "leg", mode = leg.mode, name = leg.name, ref = "",
+                text = sentence(leg, dest),
+                arrow = walk and "·" or "■",
+                distance = dist,
+                duration = leg.duration,
+                lon = leg.lon,
+                lat = leg.lat,
+                type = "leg",
+                mode = leg.mode,
+                name = leg.name,
+                ref = "",
             }
         end
         for k, p in ipairs(pts) do
@@ -227,7 +261,9 @@ function M.parse_all(answer, dest)
         end
     end
     if #out == 0 then return nil, "no train or bus journey found" end
-    for i, r in ipairs(out) do r.index, r.count, r.list = i, #out, out end
+    for i, r in ipairs(out) do
+        r.index, r.count, r.list = i, #out, out
+    end
     return out
 end
 

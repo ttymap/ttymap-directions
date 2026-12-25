@@ -62,9 +62,7 @@ function M.label(name, cols)
     return M.cut(out, cols)
 end
 
-local function merc(lat)
-    return math.log(math.tan(math.pi / 4 + math.rad(math.max(-85, math.min(85, lat))) / 2))
-end
+local function merc(lat) return math.log(math.tan(math.pi / 4 + math.rad(math.max(-85, math.min(85, lat))) / 2)) end
 
 --- How far and which way `c` is from `from`, as ttymap's search shows it.
 function M.hint(from, c)
@@ -82,7 +80,9 @@ function M.item(c, cols, from)
     if c.more then kind = kind .. " +" .. c.more end
     local room = M.label_cols(cols)
     local label_room = kind ~= "" and room - 2 - fmt.width(kind) or room
-    if label_room < 12 then kind, label_room = "", room end
+    if label_room < 12 then
+        kind, label_room = "", room
+    end
     return {
         label = c.lon and M.label(c.name, label_room) or M.cut(c.name, label_room),
         kind = kind,
@@ -104,7 +104,9 @@ function M.split(rows, all, screen)
     end
     if #stations == 0 then return nil end
     local rest = {}
-    for _, c in ipairs(screen) do rest[#rest + 1] = c end
+    for _, c in ipairs(screen) do
+        rest[#rest + 1] = c
+    end
     for _, c in ipairs(all or rows) do
         if not shown[c] and not c.src then rest[#rest + 1] = c end
     end
@@ -137,9 +139,7 @@ end
 local CHOOSE = { name = "Choose on the map", choose = true }
 
 --- What Enter and Esc do while `label` is chosen on the map.
-function M.choosing_text(label)
-    return label .. ": Enter takes the center · Esc back to the box"
-end
+function M.choosing_text(label) return label .. ": Enter takes the center · Esc back to the box" end
 
 --- `text` in a box of three lines.
 function M.box_lines(text)
@@ -166,8 +166,12 @@ function M.typing(ctx)
             return
         end
         rows[1] = { name = "Search the world for “" .. q .. "”", search = q, kind = "Enter" }
-        for _, c in ipairs(M.narrow(quick, q)) do rows[#rows + 1] = c end
-        for _, c in ipairs(ctx.screen(q)) do rows[#rows + 1] = c end
+        for _, c in ipairs(M.narrow(quick, q)) do
+            rows[#rows + 1] = c
+        end
+        for _, c in ipairs(ctx.screen(q)) do
+            rows[#rows + 1] = c
+        end
     end
     local self
     self = {
@@ -177,7 +181,9 @@ function M.typing(ctx)
         items = function()
             fill()
             local cols, from, out = ctx.cols(), ctx.center(), {}
-            for i, c in ipairs(rows) do out[i] = M.item(c, cols, from) end
+            for i, c in ipairs(rows) do
+                out[i] = M.item(c, cols, from)
+            end
             return out
         end,
         execute = function(i)
@@ -210,7 +216,9 @@ local function list_spec(ctx, prompt, get, back, extra)
         filter = function(s) q = s:match("^%s*(.-)%s*$") or "" end,
         items = function()
             local cols, from, out = ctx.cols(), ctx.center(), {}
-            for i, c in ipairs(rows()) do out[i] = M.item(c, cols, from) end
+            for i, c in ipairs(rows()) do
+                out[i] = M.item(c, cols, from)
+            end
             return out
         end,
         execute = function(i)
@@ -241,13 +249,19 @@ function results_spec(ctx, q)
             return
         end
         local stations, others = nil, nil
-        if places.station_like(q) then stations, others = M.split(found, all, screen) end
+        if places.station_like(q) then
+            stations, others = M.split(found, all, screen)
+        end
         if stations then
             shown, rest = stations, others
         else
             shown = {}
-            for _, c in ipairs(screen) do shown[#shown + 1] = c end
-            for _, c in ipairs(found) do shown[#shown + 1] = c end
+            for _, c in ipairs(screen) do
+                shown[#shown + 1] = c
+            end
+            for _, c in ipairs(found) do
+                shown[#shown + 1] = c
+            end
         end
         if #shown == 0 then note = { name = "Nothing found for “" .. q .. "” (Enter: back)", back = true } end
     end
@@ -260,14 +274,24 @@ function results_spec(ctx, q)
     end
     local function extra()
         if not rest or #rest == 0 then return nil end
-        return { name = string.format("Everything else: %d more", #rest), kind = "",
+        return {
+            name = string.format("Everything else: %d more", #rest),
+            kind = "",
             open = function()
-                return list_spec(ctx, ctx.label .. ": " .. q .. " › other: ",
-                    function() return rest end, function() return self end)
-            end }
+                return list_spec(
+                    ctx,
+                    ctx.label .. ": " .. q .. " › other: ",
+                    function() return rest end,
+                    function() return self end
+                )
+            end,
+        }
     end
     self = list_spec(ctx, ctx.label .. ": " .. q .. " › ", get, back, extra)
-    self.is_loading = function() drain(); return job ~= nil end
+    self.is_loading = function()
+        drain()
+        return job ~= nil
+    end
     return self
 end
 

@@ -11,8 +11,22 @@ local M = {}
 local PHOTON_URL = "https://photon.komoot.io/api/"
 local PHOTON_LANGUAGES = { de = true, en = true, fr = true }
 -- Words that make a query a station's, folded to lower case.
-local STATION_WORDS = { "station", "stn", "bahnhof", "hauptbahnhof", "hbf", "gare", "centraal",
-    "terminal", "estación", "estacion", "stazione", "stacja", "nádraží", "railway" }
+local STATION_WORDS = {
+    "station",
+    "stn",
+    "bahnhof",
+    "hauptbahnhof",
+    "hbf",
+    "gare",
+    "centraal",
+    "terminal",
+    "estación",
+    "estacion",
+    "stazione",
+    "stacja",
+    "nádraží",
+    "railway",
+}
 -- Words left out of the query sent for the station: its OSM name lacks them.
 local DROP = { station = true, stn = true, railway = true }
 -- Same-named stations this close are one place (lines of one station).
@@ -46,8 +60,11 @@ function M.station_query(q)
 end
 
 function M.station_url(q, language)
-    local url = string.format("%s?q=%s&limit=10&osm_tag=railway:station", PHOTON_URL,
-        ttymap.http.url_encode(M.station_query(q)))
+    local url = string.format(
+        "%s?q=%s&limit=10&osm_tag=railway:station",
+        PHOTON_URL,
+        ttymap.http.url_encode(M.station_query(q))
+    )
     local base = language and language:match("^%a+")
     if base and PHOTON_LANGUAGES[base:lower()] then url = url .. "&lang=" .. base:lower() end
     return url
@@ -58,7 +75,9 @@ local function str(v) return type(v) == "string" and v ~= "" and v or nil end
 -- Whether `s` ends in a CJK character, so its station is "…駅".
 local function cjk_end(s)
     local last
-    for _, c in utf8.codes(s) do last = c end
+    for _, c in utf8.codes(s) do
+        last = c
+    end
     return last and last >= 0x3040 and last <= 0x9FFF
 end
 
@@ -77,16 +96,20 @@ function M.parse_stations(payload)
     for _, f in ipairs(payload.features) do
         local p = type(f) == "table" and f.properties
         local xy = type(f) == "table" and type(f.geometry) == "table" and f.geometry.coordinates
-        if type(p) == "table" and str(p.name) and type(xy) == "table"
-            and tonumber(xy[1]) and tonumber(xy[2]) then
+        if type(p) == "table" and str(p.name) and type(xy) == "table" and tonumber(xy[1]) and tonumber(xy[2]) then
             local short = M.station_name(p.name)
             local parts = { short }
             for _, k in ipairs({ "locality", "district", "city", "county", "state", "country" }) do
                 if str(p[k]) and p[k] ~= parts[#parts] then parts[#parts + 1] = p[k] end
             end
-            out[#out + 1] = { name = table.concat(parts, ", "), short = short,
-                lon = tonumber(xy[1]), lat = tonumber(xy[2]), kind = "station",
-                country = str(p.countrycode) }
+            out[#out + 1] = {
+                name = table.concat(parts, ", "),
+                short = short,
+                lon = tonumber(xy[1]),
+                lat = tonumber(xy[2]),
+                kind = "station",
+                country = str(p.countrycode),
+            }
         end
     end
     return out
@@ -96,8 +119,18 @@ end
 local STATION_KINDS = { station = true, ["train station"] = true, halt = true }
 
 -- Long vowels of romanized Japanese, which Photon writes both ways (Tōkyō, Tokyo).
-local PLAIN = { ["ā"] = "a", ["ī"] = "i", ["ū"] = "u", ["ē"] = "e", ["ō"] = "o",
-    ["Ā"] = "a", ["Ī"] = "i", ["Ū"] = "u", ["Ē"] = "e", ["Ō"] = "o" }
+local PLAIN = {
+    ["ā"] = "a",
+    ["ī"] = "i",
+    ["ū"] = "u",
+    ["ē"] = "e",
+    ["ō"] = "o",
+    ["Ā"] = "a",
+    ["Ī"] = "i",
+    ["Ū"] = "u",
+    ["Ē"] = "e",
+    ["Ō"] = "o",
+}
 
 local function base_name(h)
     local n = (h.short or h.name):match("^([^,;]+)") or h.name
@@ -121,33 +154,58 @@ function M.rank(stations, found, query)
                 return
             end
         end
-        groups[#groups + 1] = { name = h.name, short = h.short, lon = h.lon, lat = h.lat,
-            kind = "station", country = h.country, src = h }
+        groups[#groups + 1] = {
+            name = h.name,
+            short = h.short,
+            lon = h.lon,
+            lat = h.lat,
+            kind = "station",
+            country = h.country,
+            src = h,
+        }
     end
-    for _, h in ipairs(stations) do join(h) end
+    for _, h in ipairs(stations) do
+        join(h)
+    end
     for _, h in ipairs(found) do
-        if STATION_KINDS[h.kind] then join(h) else rest[#rest + 1] = h end
+        if STATION_KINDS[h.kind] then
+            join(h)
+        else
+            rest[#rest + 1] = h
+        end
     end
     if query and query:find("駅", 1, true) then
         local jp, other = {}, {}
         for _, g in ipairs(groups) do
-            if g.country == nil or g.country == "JP" then jp[#jp + 1] = g else other[#other + 1] = g end
+            if g.country == nil or g.country == "JP" then
+                jp[#jp + 1] = g
+            else
+                other[#other + 1] = g
+            end
         end
         groups = jp
-        for _, g in ipairs(other) do groups[#groups + 1] = g end
+        for _, g in ipairs(other) do
+            groups[#groups + 1] = g
+        end
     end
     local rows = {}
-    for _, g in ipairs(groups) do rows[#rows + 1] = g end
-    for _, h in ipairs(rest) do rows[#rows + 1] = h end
+    for _, g in ipairs(groups) do
+        rows[#rows + 1] = g
+    end
+    for _, h in ipairs(rest) do
+        rows[#rows + 1] = h
+    end
     local all = {}
-    for _, h in ipairs(stations) do all[#all + 1] = h end
-    for _, h in ipairs(found) do all[#all + 1] = h end
+    for _, h in ipairs(stations) do
+        all[#all + 1] = h
+    end
+    for _, h in ipairs(found) do
+        all[#all + 1] = h
+    end
     return rows, all
 end
 
-local function from_search(c)
-    return { name = c.name, lon = c.lon, lat = c.lat, kind = c.type }
-end
+local function from_search(c) return { name = c.name, lon = c.lon, lat = c.lat, kind = c.type } end
 
 --- Start a search for `q` near `view`. The job's `try_take()` is nil
 --- while it runs, then `rows, all` (all nil for a plain query, where the
@@ -168,7 +226,9 @@ function M.start(q, view)
                     return nil
                 else
                     found = {}
-                    for _, c in ipairs(hits) do found[#found + 1] = from_search(c) end
+                    for _, c in ipairs(hits) do
+                        found[#found + 1] = from_search(c)
+                    end
                 end
             end
             if not station then return found end

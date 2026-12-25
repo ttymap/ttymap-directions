@@ -7,9 +7,9 @@ local entry = require "plugin.directions.entry"
 
 local M = {}
 
-M.SHORT = 50      -- metres: on foot a nameless turn this close to the next joins it
-M.JOIN = 3        -- turns in one row at most
-M.MIN_TURNS = 3   -- turn rows kept before anything else gives way
+M.SHORT = 50 -- metres: on foot a nameless turn this close to the next joins it
+M.JOIN = 3 -- turns in one row at most
+M.MIN_TURNS = 3 -- turn rows kept before anything else gives way
 
 local cut = entry.cut
 local function span(text, style) return { text = text, style = style } end
@@ -32,8 +32,13 @@ function M.kind(s)
 end
 
 local function joins(s, nxt)
-    return nxt and nxt.type ~= "arrive" and s.type ~= "depart" and s.type ~= "arrive"
-        and not M.kind(s) and M.road(s) == "" and s.distance < M.SHORT
+    return nxt
+        and nxt.type ~= "arrive"
+        and s.type ~= "depart"
+        and s.type ~= "arrive"
+        and not M.kind(s)
+        and M.road(s) == ""
+        and s.distance < M.SHORT
 end
 
 --- Rows of turns: `{ a, b, arrows, distance, kind, label }`, steps a..b.
@@ -43,7 +48,9 @@ function M.turn_rows(steps, dest, fold)
     local rows, i = {}, 1
     while i <= #steps do
         local a = i
-        while fold and i - a < M.JOIN - 1 and joins(steps[i], steps[i + 1]) do i = i + 1 end
+        while fold and i - a < M.JOIN - 1 and joins(steps[i], steps[i + 1]) do
+            i = i + 1
+        end
         local arrows, dist = {}, 0
         for k = a, i do
             arrows[#arrows + 1] = steps[k].arrow
@@ -51,10 +58,19 @@ function M.turn_rows(steps, dest, fold)
         end
         local last = steps[i]
         local label = M.road(last)
-        if last.type == "arrive" then label = dest or "the destination"
-        elseif last.type == "depart" and label == "" then label = "Start" end
-        rows[#rows + 1] = { a = a, b = i, arrows = table.concat(arrows), distance = dist,
-                            kind = M.kind(last), label = label }
+        if last.type == "arrive" then
+            label = dest or "the destination"
+        elseif last.type == "depart" and label == "" then
+            label = "Start"
+        end
+        rows[#rows + 1] = {
+            a = a,
+            b = i,
+            arrows = table.concat(arrows),
+            distance = dist,
+            kind = M.kind(last),
+            label = label,
+        }
         i = i + 1
     end
     return rows
@@ -109,18 +125,24 @@ function M.lines(st, width, rows)
     if st.pending then
         add(head, { span(" Finding the way…", "muted") })
     elseif st.status then
-        for _, l in ipairs(fmt.wrap(st.status, width - 1, 3)) do add(head, { span(" " .. l, "muted") }) end
+        for _, l in ipairs(fmt.wrap(st.status, width - 1, 3)) do
+            add(head, { span(" " .. l, "muted") })
+        end
     elseif route then
-        add(head, { span(" " .. osrm.distance(route.distance), "accent"),
-                    span("   " .. osrm.duration(route.duration), "accent"),
-                    span("   " .. (st.profile_name or ""), "muted") })
+        add(head, {
+            span(" " .. osrm.distance(route.distance), "accent"),
+            span("   " .. osrm.duration(route.duration), "accent"),
+            span("   " .. (st.profile_name or ""), "muted"),
+        })
         local s = route.steps[st.step or 0]
         turns = M.turn_rows(route.steps, st.to and st.to.name, st.profile == "foot")
         local sentence = ""
         if s then
             local r = turns[row_of(turns, st.step)]
             sentence = s.text
-            if r and r.b > r.a then sentence = string.format("%s (%d of %d)", s.text, st.step - r.a + 1, r.b - r.a + 1) end
+            if r and r.b > r.a then
+                sentence = string.format("%s (%d of %d)", s.text, st.step - r.a + 1, r.b - r.a + 1)
+            end
         end
         add(head, { span(" " .. cut(sentence, width - 1), "muted") }, 2)
     end
@@ -129,7 +151,9 @@ function M.lines(st, width, rows)
 
     local function count(list, level)
         local n = 0
-        for _, l in ipairs(list) do if not l.drop or l.drop > level then n = n + 1 end end
+        for _, l in ipairs(list) do
+            if not l.drop or l.drop > level then n = n + 1 end
+        end
         return n
     end
     local nturns = turns and #turns or 0
@@ -177,7 +201,9 @@ function M.lines(st, width, rows)
     for _, l in ipairs(tail) do
         if not l.drop or l.drop > level then items[#items + 1] = { l.line } end
     end
-    while #items > rows and #items > 1 do table.remove(items) end
+    while #items > rows and #items > 1 do
+        table.remove(items)
+    end
     return items, selected, turns
 end
 
@@ -187,7 +213,10 @@ local function plural(n, word) return string.format("%d %s%s", n, word, n == 1 a
 -- closer together and then without the changes when it does not fit.
 local function summary(route, room)
     local first, last = route.legs[1], route.legs[#route.legs]
-    local times = first.dep .. "–" .. last.arr .. (last.arr_day > 0 and (" +" .. last.arr_day) or "")
+    local times = first.dep
+        .. "–"
+        .. last.arr
+        .. (last.arr_day > 0 and (" +" .. last.arr_day) or "")
         .. (route.utc and " UTC" or "")
     local dur, changes = osrm.duration(route.duration), plural(route.transfers, "change")
     for _, sep in ipairs({ "   ", "  " }) do
@@ -206,14 +235,21 @@ local function leg_lines(l, width, day)
     local function at(time, d, text, style, after)
         if d > day.shown then
             day.shown = d
-            out[#out + 1] = { span("       " .. (d == 1 and "── next day ──" or ("── day +" .. d .. " ──")), "muted") }
+            out[#out + 1] = {
+                span("       " .. (d == 1 and "── next day ──" or ("── day +" .. d .. " ──")), "muted"),
+            }
         end
         after = after or ""
         local name = cut(text, width - 7 - fmt.width(after))
         out[#out + 1] = { span(" " .. time .. " ", style), span(name, style), span(after, "muted") }
     end
     if l.mode == "WALK" then
-        out[1] = { span(cut("       · walk " .. osrm.distance(l.distance) .. ", " .. osrm.duration(l.duration), width), "muted") }
+        out[1] = {
+            span(
+                cut("       · walk " .. osrm.distance(l.distance) .. ", " .. osrm.duration(l.duration), width),
+                "muted"
+            ),
+        }
         return out
     end
     at(l.dep, l.dep_day, l.from, "body")
@@ -244,11 +280,13 @@ function M.transit_lines(st, width, rows)
     add(head, { span(" " .. cut(st.from and st.from.name or "—", width - 1), "body") }, 4)
     add(head, { span(" → ", "muted"), span(cut(st.to and st.to.name or "—", width - 3), "body") }, 4)
     add(head, blank, 1)
-    local flat = {}  -- { line, leg } each
+    local flat = {} -- { line, leg } each
     if st.pending then
         add(head, { span(st.slow and " Transitous is slow to answer…" or " Asking Transitous…", "muted") })
     elseif st.status then
-        for _, l in ipairs(fmt.wrap(st.status, width - 1, 3)) do add(head, { span(" " .. l, "muted") }) end
+        for _, l in ipairs(fmt.wrap(st.status, width - 1, 3)) do
+            add(head, { span(" " .. l, "muted") })
+        end
     elseif route then
         add(head, summary(route, width - 1))
         local s = route.steps[st.step or 0]
@@ -256,7 +294,9 @@ function M.transit_lines(st, width, rows)
         add(head, blank, 1)
         local day = { shown = 0 }
         for i, l in ipairs(route.legs) do
-            for _, line in ipairs(leg_lines(l, width, day)) do flat[#flat + 1] = { line = line, leg = i } end
+            for _, line in ipairs(leg_lines(l, width, day)) do
+                flat[#flat + 1] = { line = line, leg = i }
+            end
         end
     end
     add(tail, blank, 1)
@@ -264,7 +304,9 @@ function M.transit_lines(st, width, rows)
 
     local function count(list, level)
         local n = 0
-        for _, l in ipairs(list) do if not l.drop or l.drop > level then n = n + 1 end end
+        for _, l in ipairs(list) do
+            if not l.drop or l.drop > level then n = n + 1 end
+        end
         return n
     end
     local level = 0
@@ -279,7 +321,9 @@ function M.transit_lines(st, width, rows)
     local sel = st.step and st.step > 0 and st.step or nil
     local a, b
     for i, f in ipairs(flat) do
-        if f.leg == sel then a, b = a or i, i end
+        if f.leg == sel then
+            a, b = a or i, i
+        end
     end
     local top, marks = 1, room >= 5
     if #flat > room then
@@ -296,7 +340,10 @@ function M.transit_lines(st, width, rows)
     local function hidden(from, to)
         local seen, n = {}, 0
         for i = from, to do
-            if not seen[flat[i].leg] then seen[flat[i].leg] = true; n = n + 1 end
+            if not seen[flat[i].leg] then
+                seen[flat[i].leg] = true
+                n = n + 1
+            end
         end
         return n
     end
@@ -318,7 +365,9 @@ function M.transit_lines(st, width, rows)
             group[#group + 1] = f.line
         end
     end
-    for _, it in ipairs(items) do it.leg = nil end
+    for _, it in ipairs(items) do
+        it.leg = nil
+    end
     for _, l in ipairs(tail) do
         if not l.drop or l.drop > level then items[#items + 1] = { l.line } end
     end
@@ -326,7 +375,9 @@ function M.transit_lines(st, width, rows)
     for i, it in ipairs(items) do
         lines = lines + #it
         if lines > rows then
-            for k = #items, i, -1 do items[k] = nil end
+            for k = #items, i, -1 do
+                items[k] = nil
+            end
             if selected and selected >= i then selected = nil end
             break
         end

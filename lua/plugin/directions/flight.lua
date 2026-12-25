@@ -6,9 +6,7 @@ local M = {}
 
 -- Seconds for a route of `km`: 15 s and 25 s more for each tenfold of
 -- length: 1 km 23 s, 6 km 36 s, 30 km 52 s, 350 km 79 s.
-function M.seconds(km)
-    return 15 + 25 * math.log(1 + km, 10)
-end
+function M.seconds(km) return 15 + 25 * math.log(1 + km, 10) end
 
 -- The share of the flight spent speeding up, and again slowing down.
 local RAMP = 0.12
@@ -18,7 +16,7 @@ local RAMP = 0.12
 --- evenly to stop at the end.
 function M.position(t, T, total)
     local u = math.max(0, math.min(1, t / T))
-    local peak = 1 / (1 - RAMP)  -- speed, in total per T, while steady
+    local peak = 1 / (1 - RAMP) -- speed, in total per T, while steady
     local s
     if u < RAMP then
         s = peak * u * u / (2 * RAMP)
@@ -32,9 +30,7 @@ function M.position(t, T, total)
 end
 
 --- The steady ground speed in m/s.
-function M.speed(total, T)
-    return total / T / (1 - RAMP)
-end
+function M.speed(total, T) return total / T / (1 - RAMP) end
 
 --- The zoom at which `speed` m/s crosses `cells` cells a second at
 --- latitude `lat`: a cell is 2 of the 256 * 2^zoom dots around the world.
