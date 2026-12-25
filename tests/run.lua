@@ -11,7 +11,9 @@ local geo = require "ttymap.geo"
 
 local failed, passed = 0, 0
 local function check(name, ok, detail)
-    if ok then passed = passed + 1 else
+    if ok then
+        passed = passed + 1
+    else
         failed = failed + 1
         io.stderr:write("FAIL " .. name .. (detail and (": " .. tostring(detail)) or "") .. "\n")
     end
@@ -35,8 +37,10 @@ check("foot distance", math.floor(r.distance + 0.5) == 5672, r.distance)
 check("foot steps", #r.steps == 45, #r.steps)
 check("foot depart", r.steps[1].text:find("^Head off") ~= nil, r.steps[1].text)
 check("foot arrive", r.steps[#r.steps].text == "Arrive at Tokyo Skytree", r.steps[#r.steps].text)
-check("foot line starts at depart",
-    math.abs(r.line[1][1] - r.steps[1].lon) < 1e-5 and math.abs(r.line[1][2] - r.steps[1].lat) < 1e-5)
+check(
+    "foot line starts at depart",
+    math.abs(r.line[1][1] - r.steps[1].lon) < 1e-5 and math.abs(r.line[1][2] - r.steps[1].lat) < 1e-5
+)
 
 local long = assert(osrm.parse(load("car-tokyo-nagoya.json"), "Nagoya"))
 check("long distance", math.floor(long.distance + 0.5) == 346620, long.distance)
@@ -49,24 +53,37 @@ check("long simplified at zoom 7", #coarse < 400 and #coarse > 20, #coarse)
 check("simplified keeps ends", coarse[1] == long.line[1] and coarse[#coarse] == long.line[#long.line])
 local runs = line.chunks(long.line, 64)
 local n = 0
-for _, c in ipairs(runs) do n = n + #c.pts - 1 end
+for _, c in ipairs(runs) do
+    n = n + #c.pts - 1
+end
 check("chunks cover the line", n == #long.line - 1, n)
 
 local car = assert(osrm.parse(load("car-tokyo-skytree.json"), "Tokyo Skytree"))
 check("ref separator", car.steps[2].text:find("1/20", 1, true) ~= nil, car.steps[2].text)
 
 local bike = assert(osrm.parse(load("bike-amsterdam.json"), "Vondelpark"))
-check("bike Damrak", (function()
-    for _, s in ipairs(bike.steps) do if s.text == "Turn left onto Damrak" then return true end end
-end)())
+check(
+    "bike Damrak",
+    (function()
+        for _, s in ipairs(bike.steps) do
+            if s.text == "Turn left onto Damrak" then return true end
+        end
+    end)()
+)
 
 local none, why = osrm.parse(load("no-route.json"))
 check("no route", none == nil and why == "no route between these places", why)
 
-check("distance format", osrm.distance(5672) == "5.7 km" and osrm.distance(346620) == "347 km"
-    and osrm.distance(44) == "40 m", osrm.distance(44))
-check("duration format", osrm.duration(4537) == "1 h 16 min" and osrm.duration(491) == "8 min"
-    and osrm.duration(20) == "<1 min", osrm.duration(4537))
+check(
+    "distance format",
+    osrm.distance(5672) == "5.7 km" and osrm.distance(346620) == "347 km" and osrm.distance(44) == "40 m",
+    osrm.distance(44)
+)
+check(
+    "duration format",
+    osrm.duration(4537) == "1 h 16 min" and osrm.duration(491) == "8 min" and osrm.duration(20) == "<1 min",
+    osrm.duration(4537)
+)
 
 local fit = line.fit(line.box(long.line), 200, 67, 0.85)
 check("fit zoom", fit.zoom > 6 and fit.zoom < 8.5, fit.zoom)
@@ -77,16 +94,25 @@ local places = require "plugin.directions.places"
 check("station word ja", places.station_like("東京駅"))
 check("station word en", places.station_like("Nagoya Station") and places.station_like("Berlin Hbf"))
 check("not a station", not places.station_like("Tokyo Skytree") and not places.station_like("Kamakura"))
-check("station query", places.station_query("東京駅") == "東京" and places.station_query("Tokyo Station") == "Tokyo",
-    places.station_query("Tokyo Station"))
-check("station name", places.station_name("東京") == "東京駅" and places.station_name("Tōkyō") == "Tōkyō Station"
-    and places.station_name("Gare du Nord") == "Gare du Nord"
-    and places.station_name("Amsterdam Centraal") == "Amsterdam Centraal")
+check(
+    "station query",
+    places.station_query("東京駅") == "東京" and places.station_query("Tokyo Station") == "Tokyo",
+    places.station_query("Tokyo Station")
+)
+check(
+    "station name",
+    places.station_name("東京") == "東京駅"
+        and places.station_name("Tōkyō") == "Tōkyō Station"
+        and places.station_name("Gare du Nord") == "Gare du Nord"
+        and places.station_name("Amsterdam Centraal") == "Amsterdam Centraal"
+)
 
 local function rows(slug)
     local t = load("search/" .. slug .. ".json")
     local found = {}
-    for _, c in ipairs(t.found or {}) do found[#found + 1] = { name = c.name, lon = c.lon, lat = c.lat, kind = c.type } end
+    for _, c in ipairs(t.found or {}) do
+        found[#found + 1] = { name = c.name, lon = c.lon, lat = c.lat, kind = c.type }
+    end
     if type(t.stations) ~= "string" or t.stations == "" then return found, found end
     local out, all = places.rank(places.parse_stations(ttymap.json.parse(t.stations)), found, t.query)
     return out, found, all
@@ -94,24 +120,36 @@ end
 
 -- Where each station is, within 600 m of its first row.
 local STATIONS = {
-    ["tokyo-ja"] = { 139.7671, 35.6812 }, ["tokyo-en"] = { 139.7671, 35.6812 },
-    ["nagoya-ja"] = { 136.8816, 35.1709 }, ["nagoya-en"] = { 136.8816, 35.1709 },
-    ["shinjuku-ja"] = { 139.7006, 35.6896 }, ["osaka-ja"] = { 135.4959, 34.7025 },
-    ["kyoto-ja"] = { 135.7588, 34.9858 }, ["hakata-ja"] = { 130.4207, 33.5897 },
-    ["sapporo-ja"] = { 141.3508, 43.0686 }, ["sendai-ja"] = { 140.8824, 38.2601 },
-    ["berlin"] = { 13.3695, 52.5251 }, ["gare-du-nord"] = { 2.3553, 48.8809 },
-    ["grand-central"] = { -73.9772, 40.7527 }, ["kings-cross"] = { -0.1238, 51.5320 },
+    ["tokyo-ja"] = { 139.7671, 35.6812 },
+    ["tokyo-en"] = { 139.7671, 35.6812 },
+    ["nagoya-ja"] = { 136.8816, 35.1709 },
+    ["nagoya-en"] = { 136.8816, 35.1709 },
+    ["shinjuku-ja"] = { 139.7006, 35.6896 },
+    ["osaka-ja"] = { 135.4959, 34.7025 },
+    ["kyoto-ja"] = { 135.7588, 34.9858 },
+    ["hakata-ja"] = { 130.4207, 33.5897 },
+    ["sapporo-ja"] = { 141.3508, 43.0686 },
+    ["sendai-ja"] = { 140.8824, 38.2601 },
+    ["berlin"] = { 13.3695, 52.5251 },
+    ["gare-du-nord"] = { 2.3553, 48.8809 },
+    ["grand-central"] = { -73.9772, 40.7527 },
+    ["kings-cross"] = { -0.1238, 51.5320 },
     ["amsterdam"] = { 4.9003, 52.3789 },
 }
 for slug, at in pairs(STATIONS) do
     local out, found, all = rows(slug)
     local first = out[1]
     local d = first and geo.distance(first, { lon = at[1], lat = at[2] })
-    check("station first: " .. slug, first and first.kind == "station" and d < 600,
-        first and (first.name .. " " .. tostring(first.kind) .. " " .. math.floor(d or -1) .. " m"))
+    check(
+        "station first: " .. slug,
+        first and first.kind == "station" and d < 600,
+        first and (first.name .. " " .. tostring(first.kind) .. " " .. math.floor(d or -1) .. " m")
+    )
     -- Nothing the world search found is lost: every hit is a row or folded into one.
     local n = 0
-    for _, r in ipairs(out) do n = n + 1 + (r.more or 0) end
+    for _, r in ipairs(out) do
+        n = n + 1 + (r.more or 0)
+    end
     check("every hit kept: " .. slug, all == nil or n == #all, n .. " of " .. (all and #all or 0))
 end
 
@@ -119,7 +157,9 @@ end
 for _, slug in ipairs({ "skytree-en", "skytree-ja", "museum-ja", "museum-en", "town", "address-ja", "address-en" }) do
     local out, found = rows(slug)
     local same = #out == #found
-    for i = 1, #out do same = same and out[i].name == found[i].name end
+    for i = 1, #out do
+        same = same and out[i].name == found[i].name
+    end
     check("ordinary unchanged: " .. slug, same and #out > 0, #out)
 end
 
@@ -127,10 +167,17 @@ end
 -- and ends at rest; the camera turns no faster than its rate.
 local flight = require "plugin.directions.flight"
 local T1, T6, T30, T350 = flight.seconds(1), flight.seconds(6), flight.seconds(30), flight.seconds(350)
-check("flight seconds", T1 > 20 and T1 < 25 and T6 < 40 and T30 < 55 and T350 < 90
-    and T1 < T6 and T6 < T30 and T30 < T350, string.format("%.1f %.1f %.1f %.1f", T1, T6, T30, T350))
-check("flight ends", flight.position(0, 30, 1000) == 0 and math.abs(flight.position(30, 30, 1000) - 1000) < 1e-9
-    and flight.position(40, 30, 1000) == 1000)
+check(
+    "flight seconds",
+    T1 > 20 and T1 < 25 and T6 < 40 and T30 < 55 and T350 < 90 and T1 < T6 and T6 < T30 and T30 < T350,
+    string.format("%.1f %.1f %.1f %.1f", T1, T6, T30, T350)
+)
+check(
+    "flight ends",
+    flight.position(0, 30, 1000) == 0
+        and math.abs(flight.position(30, 30, 1000) - 1000) < 1e-9
+        and flight.position(40, 30, 1000) == 1000
+)
 local last, steady = -1, true
 for i = 0, 300 do
     local p = flight.position(i / 10, 30, 1000)
@@ -140,8 +187,10 @@ end
 check("flight never goes back", steady)
 check("flight slow at ends", flight.position(0.3, 30, 1000) < 2 and 1000 - flight.position(29.7, 30, 1000) < 2)
 check("turn limited", flight.turn(350, 20, 45, 0.1) == (350 + 4.5) % 360 and flight.turn(10, 12, 45, 0.1) == 12)
-check("zoom by speed", math.abs(flight.zoom(40, 35, 15, 8, 17) - flight.zoom(400, 35, 15, 8, 17) - math.log(10, 2)) < 1e-9)
-
+check(
+    "zoom by speed",
+    math.abs(flight.zoom(40, 35, 15, 8, 17) - flight.zoom(400, 35, 15, 8, 17) - math.log(10, 2)) < 1e-9
+)
 
 -- The search box: rows use its width, and a station query splits into
 -- stations and one row for everything else.
@@ -154,9 +203,16 @@ local l32 = entry.label(long, 32)
 check("label fits", fmt.width(l32) <= 32, l32)
 check("label keeps address", l32:find("Marunouchi 1", 1, true) ~= nil, l32)
 check("label drops postcode", not entry.label(long, 200):find("100-0005", 1, true), entry.label(long, 200))
-check("label whole when room", entry.label(long, 200) == "東京駅(改札外), Marunouchi 1, Marunouchi, Chiyoda, Tokyo, Japan",
-    entry.label(long, 200))
-local it = entry.item({ name = long, lon = 139.767, lat = 35.681, kind = "footway" }, 80, { lon = 139.767, lat = 35.681 })
+check(
+    "label whole when room",
+    entry.label(long, 200) == "東京駅(改札外), Marunouchi 1, Marunouchi, Chiyoda, Tokyo, Japan",
+    entry.label(long, 200)
+)
+local it = entry.item(
+    { name = long, lon = 139.767, lat = 35.681, kind = "footway" },
+    80,
+    { lon = 139.767, lat = 35.681 }
+)
 check("row fits with kind", fmt.width(it.label) + 2 + fmt.width(it.kind) <= 32 and it.kind == "footway", it.label)
 check("narrow", #entry.narrow({ { name = "Yurakucho" }, { name = "Tokyo" } }, "YURA") == 1)
 
@@ -164,14 +220,21 @@ do
     local out, found, all = rows("tokyo-ja")
     local stations, rest = entry.split(out, all, { { name = "東京駅", kind = "entrance" } })
     check("split stations only", #stations > 0 and (function()
-        for _, c in ipairs(stations) do if c.kind ~= "station" then return false end end
-        return true end)(), #stations)
+        for _, c in ipairs(stations) do
+            if c.kind ~= "station" then return false end
+        end
+        return true
+    end)(), #stations)
     local seen = {}
-    for _, c in ipairs(rest) do seen[c] = true end
+    for _, c in ipairs(rest) do
+        seen[c] = true
+    end
     local missing = 0
     for _, c in ipairs(all) do
         local shown = false
-        for _, s in ipairs(stations) do if s.src == c then shown = true end end
+        for _, s in ipairs(stations) do
+            if s.src == c then shown = true end
+        end
         if not shown and not seen[c] then missing = missing + 1 end
     end
     check("split loses nothing", missing == 0, missing)
@@ -181,7 +244,6 @@ do
     local out = rows("museum-en")
     check("no split without a station", entry.split(out, nil, {}) == nil)
 end
-
 
 -- The box's "Map center" row is the center as it is now, typed in or
 -- not; "Choose on the map" is offered beside it and where a search
@@ -199,11 +261,16 @@ do
         center = function() return cam end,
         pick = function(c) return { picked = c } end,
         back = function() return nil end,
-        choose = function(spec) chose = spec; return { close = true } end,
+        choose = function(spec)
+            chose = spec
+            return { close = true }
+        end,
     }
     local function labels(b)
         local t = {}
-        for i, it in ipairs(b.items()) do t[i] = it.label end
+        for i, it in ipairs(b.items()) do
+            t[i] = it.label
+        end
         return t
     end
     local box = entry.typing(ctx)
@@ -249,10 +316,18 @@ end
 do
     local d = require "plugin.directions"
     d.setup({})
-    local real = { open = ttymap.palette.open, bind = ttymap.register_keybind,
-        camera = ttymap.map.camera, fetch = ttymap.http.fetch, on_tick = ttymap.on_tick }
+    local real = {
+        open = ttymap.palette.open,
+        bind = ttymap.register_keybind,
+        camera = ttymap.map.camera,
+        fetch = ttymap.http.fetch,
+        on_tick = ttymap.on_tick,
+    }
     local tick
-    ttymap.on_tick = function(fn) tick = fn; return { remove = function() end } end
+    ttymap.on_tick = function(fn)
+        tick = fn
+        return { remove = function() end }
+    end
     local opened, keys, live, fetched = nil, {}, 0, {}
     local cam = { lon = 139.7671, lat = 35.6812, zoom = 15 }
     ttymap.palette.open = function(spec) opened = spec end
@@ -260,7 +335,13 @@ do
         local h = real.bind(spec)
         keys[spec.key] = spec.invoke
         live = live + 1
-        return { remove = function() keys[spec.key] = nil; live = live - 1; h:remove() end }
+        return {
+            remove = function()
+                keys[spec.key] = nil
+                live = live - 1
+                h:remove()
+            end,
+        }
     end
     ttymap.map.camera = function() return cam end
     ttymap.http.fetch = function(url)
@@ -270,9 +351,12 @@ do
     -- A frame of 80x24 that records what is drawn; the center is at 40, 12.
     local drawn
     local frame = {
-        area_width = function() return 80 end, area_height = function() return 24 end,
-        labels = function() return {} end, camera = function() return cam end,
-        place = function() return nil end, text_anchored = function() end,
+        area_width = function() return 80 end,
+        area_height = function() return 24 end,
+        labels = function() return {} end,
+        camera = function() return cam end,
+        place = function() return nil end,
+        text_anchored = function() end,
         project = function(_, lon, lat)
             if lon == cam.lon and lat == cam.lat then return 40, 12 end
         end,
@@ -289,8 +373,14 @@ do
     end
     -- Arms two cells wide and one row high that touch the center cell, which alone stays open.
     local function on_center(cells)
-        local want = { ["38,12"] = true, ["39,12"] = true, ["41,12"] = true, ["42,12"] = true,
-            ["40,11"] = true, ["40,13"] = true }
+        local want = {
+            ["38,12"] = true,
+            ["39,12"] = true,
+            ["41,12"] = true,
+            ["42,12"] = true,
+            ["40,11"] = true,
+            ["40,13"] = true,
+        }
         local n = 0
         for _, d in ipairs(cells) do
             for i = 0, #d.t - 1 do
@@ -334,11 +424,21 @@ do
     cam = { lon = 139.8107, lat = 35.7101, zoom = 15 }
     keys.Enter()
     local st = d.state()
-    check("Enter: To is the center now, From kept", st.ends.to and st.ends.to.lon == 139.8107
-        and st.ends.from and st.ends.from.lon == 139.7671 and live == 0 and st.choosing == nil)
+    check(
+        "Enter: To is the center now, From kept",
+        st.ends.to
+            and st.ends.to.lon == 139.8107
+            and st.ends.from
+            and st.ends.from.lon == 139.7671
+            and live == 0
+            and st.choosing == nil
+    )
     check("Enter: the cross is gone", #cross() == 0)
-    check("Enter: the route is asked for once", #fetched == 1
-        and fetched[1]:find("139.7671", 1, true) and fetched[1]:find("139.8107", 1, true), fetched[1])
+    check(
+        "Enter: the route is asked for once",
+        #fetched == 1 and fetched[1]:find("139.7671", 1, true) and fetched[1]:find("139.8107", 1, true),
+        fetched[1]
+    )
 
     for _, k in ipairs({ "f", "t" }) do
         opened = nil
@@ -383,7 +483,9 @@ check("car rows not folded", #car_rows == #nagoya.steps, #car_rows)
 
 local function text(item)
     local t = {}
-    for _, sp in ipairs(item[1]) do t[#t + 1] = sp.text end
+    for _, sp in ipairs(item[1]) do
+        t[#t + 1] = sp.text
+    end
     return table.concat(t)
 end
 local fmt = require "ttymap.fmt"
@@ -399,29 +501,48 @@ for _, size in ipairs({ { 38, 7 }, { 38, 31 }, { 60, 50 } }) do
     local w, h = size[1], size[2]
     local all_ok, seen = true, true
     for step = 0, #nagoya.steps do
-        local items, sel = panel.lines({ from = ends_.from, to = ends_.to, route = nagoya, step = step,
-            profile = "car", profile_name = "car" }, w, h)
+        local items, sel = panel.lines(
+            { from = ends_.from, to = ends_.to, route = nagoya, step = step, profile = "car", profile_name = "car" },
+            w,
+            h
+        )
         local ok, why = fits(items, w, h)
-        if not ok then all_ok = false; check("fits " .. w .. "x" .. h .. " step " .. step, false, why) break end
+        if not ok then
+            all_ok = false
+            check("fits " .. w .. "x" .. h .. " step " .. step, false, why)
+            break
+        end
         if step > 0 and not sel then seen = false end
     end
     check(string.format("lines fit %dx%d", w, h), all_ok)
     check(string.format("selected turn shown %dx%d", w, h), seen)
 end
 do
-    local items = panel.lines({ from = ends_.from, to = ends_.to, route = nagoya, step = 0,
-        profile = "car", profile_name = "car" }, 38, 7)
+    local items = panel.lines(
+        { from = ends_.from, to = ends_.to, route = nagoya, step = 0, profile = "car", profile_name = "car" },
+        38,
+        7
+    )
     local all = {}
-    for _, it in ipairs(items) do all[#all + 1] = text(it) end
+    for _, it in ipairs(items) do
+        all[#all + 1] = text(it)
+    end
     local joined = table.concat(all, "\n")
-    check("80x24 keeps the ends", joined:find("Tōkyō Station", 1, true) and joined:find("Nagoya Station", 1, true), joined)
+    check(
+        "80x24 keeps the ends",
+        joined:find("Tōkyō Station", 1, true) and joined:find("Nagoya Station", 1, true),
+        joined
+    )
     check("80x24 keeps the keys", all[#all]:find("? keys", 1, true) ~= nil, all[#all])
     check("80x24 drops blank lines", not joined:find("\n%s*\n"), joined)
     check("80x24 three turns", #items == 7, #items)
 end
 do
-    local items = panel.lines({ from = ends_.from, to = ends_.to, route = nagoya, step = 14,
-        profile = "car", profile_name = "car" }, 38, 31)
+    local items = panel.lines(
+        { from = ends_.from, to = ends_.to, route = nagoya, step = 14, profile = "car", profile_name = "car" },
+        38,
+        31
+    )
     check("sentence of the selected turn", text(items[6]):find("Merge right onto", 1, true) ~= nil, text(items[6]))
     check("room to breathe", text(items[1]) == "" and text(items[4]) == "", text(items[1]))
 end
@@ -436,52 +557,108 @@ local function at(iso, tz)
     if not off then return nil end
     return os.date("!%Y-%m-%d %H:%M", t + off)
 end
-check("epoch", zone.epoch("1970-01-02T00:00:00Z") == 86400 and zone.epoch("2027-01-07T14:55:00Z") == 1799333700,
-    zone.epoch("2027-01-07T14:55:00Z"))
-check("footer of a zone file", zone.rule_of("Europe/Berlin") == "CET-1CEST,M3.5.0,M10.5.0/3", zone.rule_of("Europe/Berlin"))
+check(
+    "epoch",
+    zone.epoch("1970-01-02T00:00:00Z") == 86400 and zone.epoch("2027-01-07T14:55:00Z") == 1799333700,
+    zone.epoch("2027-01-07T14:55:00Z")
+)
+check(
+    "footer of a zone file",
+    zone.rule_of("Europe/Berlin") == "CET-1CEST,M3.5.0,M10.5.0/3",
+    zone.rule_of("Europe/Berlin")
+)
 check("no zone file", zone.offset("Mars/Olympus", 0) == nil)
 check("no climbing out of the zone files", zone.rule_of("../../run.lua") == nil)
 check("berlin winter", at("2027-01-07T08:05:00Z", "Europe/Berlin") == "2027-01-07 09:05")
-check("berlin before spring forward", at("2027-03-28T00:59:00Z", "Europe/Berlin") == "2027-03-28 01:59",
-    at("2027-03-28T00:59:00Z", "Europe/Berlin"))
-check("berlin spring forward", at("2027-03-28T01:00:00Z", "Europe/Berlin") == "2027-03-28 03:00",
-    at("2027-03-28T01:00:00Z", "Europe/Berlin"))
-check("berlin before fall back", at("2027-10-31T00:59:00Z", "Europe/Berlin") == "2027-10-31 02:59",
-    at("2027-10-31T00:59:00Z", "Europe/Berlin"))
-check("berlin fall back", at("2027-10-31T01:00:00Z", "Europe/Berlin") == "2027-10-31 02:00",
-    at("2027-10-31T01:00:00Z", "Europe/Berlin"))
-check("new york before spring forward", at("2027-03-14T06:59:00Z", "America/New_York") == "2027-03-14 01:59",
-    at("2027-03-14T06:59:00Z", "America/New_York"))
-check("new york spring forward", at("2027-03-14T07:00:00Z", "America/New_York") == "2027-03-14 03:00",
-    at("2027-03-14T07:00:00Z", "America/New_York"))
-check("new york before fall back", at("2027-11-07T05:59:00Z", "America/New_York") == "2027-11-07 01:59",
-    at("2027-11-07T05:59:00Z", "America/New_York"))
-check("new york fall back", at("2027-11-07T06:00:00Z", "America/New_York") == "2027-11-07 01:00",
-    at("2027-11-07T06:00:00Z", "America/New_York"))
-check("tokyo has no summer time", at("2027-07-01T15:30:00Z", "Asia/Tokyo") == "2027-07-02 00:30",
-    at("2027-07-01T15:30:00Z", "Asia/Tokyo"))
-check("southern summer", zone.offset_by("AEST-10AEDT,M10.1.0,M4.1.0/3", zone.epoch("2027-01-07T00:00:00Z")) == 11 * 3600)
-check("southern winter", zone.offset_by("AEST-10AEDT,M10.1.0,M4.1.0/3", zone.epoch("2027-07-07T00:00:00Z")) == 10 * 3600)
-check("quoted names, hours past 24", zone.offset_by("<-04>4<-03>,M9.1.6/24,M4.1.6/24",
-    zone.epoch("2027-01-07T00:00:00Z")) == -3 * 3600)
+check(
+    "berlin before spring forward",
+    at("2027-03-28T00:59:00Z", "Europe/Berlin") == "2027-03-28 01:59",
+    at("2027-03-28T00:59:00Z", "Europe/Berlin")
+)
+check(
+    "berlin spring forward",
+    at("2027-03-28T01:00:00Z", "Europe/Berlin") == "2027-03-28 03:00",
+    at("2027-03-28T01:00:00Z", "Europe/Berlin")
+)
+check(
+    "berlin before fall back",
+    at("2027-10-31T00:59:00Z", "Europe/Berlin") == "2027-10-31 02:59",
+    at("2027-10-31T00:59:00Z", "Europe/Berlin")
+)
+check(
+    "berlin fall back",
+    at("2027-10-31T01:00:00Z", "Europe/Berlin") == "2027-10-31 02:00",
+    at("2027-10-31T01:00:00Z", "Europe/Berlin")
+)
+check(
+    "new york before spring forward",
+    at("2027-03-14T06:59:00Z", "America/New_York") == "2027-03-14 01:59",
+    at("2027-03-14T06:59:00Z", "America/New_York")
+)
+check(
+    "new york spring forward",
+    at("2027-03-14T07:00:00Z", "America/New_York") == "2027-03-14 03:00",
+    at("2027-03-14T07:00:00Z", "America/New_York")
+)
+check(
+    "new york before fall back",
+    at("2027-11-07T05:59:00Z", "America/New_York") == "2027-11-07 01:59",
+    at("2027-11-07T05:59:00Z", "America/New_York")
+)
+check(
+    "new york fall back",
+    at("2027-11-07T06:00:00Z", "America/New_York") == "2027-11-07 01:00",
+    at("2027-11-07T06:00:00Z", "America/New_York")
+)
+check(
+    "tokyo has no summer time",
+    at("2027-07-01T15:30:00Z", "Asia/Tokyo") == "2027-07-02 00:30",
+    at("2027-07-01T15:30:00Z", "Asia/Tokyo")
+)
+check(
+    "southern summer",
+    zone.offset_by("AEST-10AEDT,M10.1.0,M4.1.0/3", zone.epoch("2027-01-07T00:00:00Z")) == 11 * 3600
+)
+check(
+    "southern winter",
+    zone.offset_by("AEST-10AEDT,M10.1.0,M4.1.0/3", zone.epoch("2027-07-07T00:00:00Z")) == 10 * 3600
+)
+check(
+    "quoted names, hours past 24",
+    zone.offset_by("<-04>4<-03>,M9.1.6/24,M4.1.6/24", zone.epoch("2027-01-07T00:00:00Z")) == -3 * 3600
+)
 
 -- Trains and buses: MOTIS answers from Transitous.
 local motis = require "plugin.directions.motis"
-check("motis url", motis.url("https://api.transitous.org/api/v6/plan", { lon = 13.4132, lat = 52.5219 },
-    { lon = 13.2957, lat = 52.5209 }, "2027-01-07T09:00:00+01:00")
-    == "https://api.transitous.org/api/v6/plan?fromPlace=52.521900,13.413200&toPlace=52.520900,13.295700&time=2027-01-07T09:00:00%2B01:00",
-    "url")
-check("motis url now", motis.url("https://x/plan", { lon = 1, lat = 2 }, { lon = 3, lat = 4 })
-    == "https://x/plan?fromPlace=2.000000,1.000000&toPlace=4.000000,3.000000")
+check(
+    "motis url",
+    motis.url(
+        "https://api.transitous.org/api/v6/plan",
+        { lon = 13.4132, lat = 52.5219 },
+        { lon = 13.2957, lat = 52.5209 },
+        "2027-01-07T09:00:00+01:00"
+    )
+        == "https://api.transitous.org/api/v6/plan?fromPlace=52.521900,13.413200&toPlace=52.520900,13.295700&time=2027-01-07T09:00:00%2B01:00",
+    "url"
+)
+check(
+    "motis url now",
+    motis.url("https://x/plan", { lon = 1, lat = 2 }, { lon = 3, lat = 4 })
+        == "https://x/plan?fromPlace=2.000000,1.000000&toPlace=4.000000,3.000000"
+)
 -- The journey of `answer` that rides `name`, whichever is chosen.
 local function riding(answer, dest, name)
     for _, r in ipairs(assert(motis.parse_all(answer, dest))) do
-        for _, l in ipairs(r.legs) do if l.name == name then return r end end
+        for _, l in ipairs(r.legs) do
+            if l.name == name then return r end
+        end
     end
 end
 local function ride_names(r)
     local out = {}
-    for _, l in ipairs(r.legs) do if l.mode ~= "WALK" then out[#out + 1] = l.name end end
+    for _, l in ipairs(r.legs) do
+        if l.mode ~= "WALK" then out[#out + 1] = l.name end
+    end
     return table.concat(out, ",")
 end
 local ber = assert(riding(load("motis-berlin.json"), "Schloss Charlottenburg", "S3"))
@@ -495,31 +672,56 @@ check("berlin walk", ber.legs[1].mode == "WALK" and math.floor(ber.legs[1].dista
 check("berlin one step a leg", #ber.steps == #ber.legs, #ber.steps)
 check("berlin line joins legs", #ber.line > 10 and ber.line[1][2] > 52.5, #ber.line)
 check("berlin stops", #ber.legs[2].stops == 5, #ber.legs[2].stops)
-check("berlin step sentence", ber.steps[2].text == "S3 → S Charlottenburg Bhf, off at S+U Zoologischer Garten Bhf",
-    ber.steps[2].text)
+check(
+    "berlin step sentence",
+    ber.steps[2].text == "S3 → S Charlottenburg Bhf, off at S+U Zoologischer Garten Bhf",
+    ber.steps[2].text
+)
 local tyo = assert(riding(load("motis-tokyo.json"), "Tokyo Skytree", "JK"))
 check("tokyo short walk left out, local time", tyo.legs[1].dep == "09:01", tyo.legs[1].dep)
-check("tokyo line name", tyo.legs[1].name == "JK" and tyo.legs[1].long:find("京浜東北", 1, true) ~= nil, tyo.legs[1].long)
+check(
+    "tokyo line name",
+    tyo.legs[1].name == "JK" and tyo.legs[1].long:find("京浜東北", 1, true) ~= nil,
+    tyo.legs[1].long
+)
 local osa = assert(riding(load("motis-osaka.json"), "Namba", "サンダーバード4号"))
 local metro
-for _, l in ipairs(osa.legs) do if l.operator == "Osaka Metro" then metro = l end end
-check("osaka trip number becomes the operator", metro and metro.name == "Osaka Metro" and not metro.named,
-    metro and metro.name)
+for _, l in ipairs(osa.legs) do
+    if l.operator == "Osaka Metro" then metro = l end
+end
+check(
+    "osaka trip number becomes the operator",
+    metro and metro.name == "Osaka Metro" and not metro.named,
+    metro and metro.name
+)
 check("osaka toward", metro and metro.toward == "住之江公園", metro and metro.toward)
-check("osaka named train stays", osa.legs[2].name == "サンダーバード4号" or osa.legs[2].mode == "WALK", osa.legs[2].name)
+check(
+    "osaka named train stays",
+    osa.legs[2].name == "サンダーバード4号" or osa.legs[2].mode == "WALK",
+    osa.legs[2].name
+)
 local late = assert(motis.parse(load("motis-tokyo-late.json"), "Hachiōji"))
 check("late leaves before midnight", late.legs[1].dep == "23:56" and late.legs[1].dep_day == 0, late.legs[1].dep)
-check("late arrives after midnight", late.legs[#late.legs].arr == "01:10" and late.legs[#late.legs].arr_day == 1,
-    late.legs[#late.legs].arr)
+check(
+    "late arrives after midnight",
+    late.legs[#late.legs].arr == "01:10" and late.legs[#late.legs].arr_day == 1,
+    late.legs[#late.legs].arr
+)
 check("late ends", late.leaves == zone.epoch("2027-01-07T14:55:00Z"), late.leaves)
 local gujo = assert(motis.parse(load("motis-gujo-obuse.json"), "Obuse"))
 local rides, names = 0, {}
 for _, l in ipairs(gujo.legs) do
-    if l.mode ~= "WALK" then rides = rides + 1; names[#names + 1] = l.name end
+    if l.mode ~= "WALK" then
+        rides = rides + 1
+        names[#names + 1] = l.name
+    end
 end
 check("five changes", gujo.transfers == 5 and rides == 6, gujo.transfers)
-check("country names", table.concat(names, ",") == "郡上八幡白鳥線,長良川鉄道,JR,しなの25号,長野電鉄,長野電鉄",
-    table.concat(names, ","))
+check(
+    "country names",
+    table.concat(names, ",") == "郡上八幡白鳥線,長良川鉄道,JR,しなの25号,長野電鉄,長野電鉄",
+    table.concat(names, ",")
+)
 check("night at Suzaka", gujo.legs[#gujo.legs].arr_day == 1, gujo.legs[#gujo.legs].arr_day)
 check("no itinerary", motis.parse(load("motis-nothing.json")) == nil)
 check("no itinerary says so", select(2, motis.parse(load("motis-nothing.json"))) == "no train or bus journey found")
@@ -535,8 +737,11 @@ do
         end
     end
     local r = assert(riding(a, "Schloss Charlottenburg", "S3"))
-    check("spring forward mid-journey", r.legs[2].dep == "01:54" and r.legs[#r.legs].arr == "03:24",
-        r.legs[2].dep .. " " .. r.legs[#r.legs].arr)
+    check(
+        "spring forward mid-journey",
+        r.legs[2].dep == "01:54" and r.legs[#r.legs].arr == "03:24",
+        r.legs[2].dep .. " " .. r.legs[#r.legs].arr
+    )
 end
 do
     local saved = zone.DIRS
@@ -551,7 +756,11 @@ end
 do
     local function chosen(file, dest) return assert(motis.parse(load(file), dest)) end
     local t9 = chosen("motis-tokyo.json", "Tokyo Skytree")
-    check("one change and four minutes more over two changes", ride_names(t9) == "JO,Z" and t9.transfers == 1, ride_names(t9))
+    check(
+        "one change and four minutes more over two changes",
+        ride_names(t9) == "JO,Z" and t9.transfers == 1,
+        ride_names(t9)
+    )
     local sky = chosen("motis-tokyo-skytree.json", "Tokyo Skytree")
     check("skytree: no limited express, no bullet train", ride_names(sky) == "JO,Z", ride_names(sky))
     local ueno = chosen("motis-tokyo-ueno.json", "Ueno")
@@ -564,29 +773,55 @@ do
     check("toll limited express has a fare", motis.paid(a[1]))
     check("bullet train has a fare", motis.paid(a[2]))
     check("Hanzomon express has none", not motis.paid(a[3]))
-    check("a named train has a fare", motis.paid({ legs = { { mode = "REGIONAL_RAIL", routeShortName = "サンダーバード4号" } } }))
+    check(
+        "a named train has a fare",
+        motis.paid({ legs = { { mode = "REGIONAL_RAIL", routeShortName = "サンダーバード4号" } } })
+    )
     local late = load("motis-tokyo-late.json").itineraries[1]
     check("Keio's limited express has none", not motis.paid(late))
     local order = motis.order({
-        { startTime = "2027-01-07T00:00:00Z", endTime = "2027-01-07T00:30:00Z", transfers = 0, legs = {}, id = "early" },
+        {
+            startTime = "2027-01-07T00:00:00Z",
+            endTime = "2027-01-07T00:30:00Z",
+            transfers = 0,
+            legs = {},
+            id = "early",
+        },
         { startTime = "2027-01-07T00:05:00Z", endTime = "2027-01-07T00:30:00Z", transfers = 0, legs = {}, id = "late" },
-        { startTime = "2027-01-07T00:00:00Z", endTime = "2027-01-07T00:26:00Z", transfers = 1, legs = {}, id = "change" },
+        {
+            startTime = "2027-01-07T00:00:00Z",
+            endTime = "2027-01-07T00:26:00Z",
+            transfers = 1,
+            legs = {},
+            id = "change",
+        },
     })
-    check("same score: later departure", order[1].id == "late" and order[2].id == "early" and order[3].id == "change",
-        order[1].id .. order[2].id .. order[3].id)
+    check(
+        "same score: later departure",
+        order[1].id == "late" and order[2].id == "early" and order[3].id == "change",
+        order[1].id .. order[2].id .. order[3].id
+    )
     local all = assert(motis.parse_all(load("motis-tokyo-skytree.json"), "Tokyo Skytree"))
     check("journeys counted", all[1].index == 1 and all[2].index == 2 and all[1].count == #all, #all)
     local seen, double = {}, nil
     for i, r in ipairs(all) do
         local k = ride_names(r) .. "|" .. r.legs[1].from .. "|" .. r.legs[#r.legs].to
-        if i > 1 and seen[k] and k ~= (ride_names(all[1]) .. "|" .. all[1].legs[1].from .. "|" .. all[1].legs[#all[1].legs].to) then double = k end
+        if
+            i > 1
+            and seen[k]
+            and k ~= (ride_names(all[1]) .. "|" .. all[1].legs[1].from .. "|" .. all[1].legs[#all[1].legs].to)
+        then
+            double = k
+        end
         seen[k] = true
     end
     check("no doubles", double == nil, double)
     check("doubles left out", #all < #load("motis-tokyo-skytree.json").itineraries, #all)
     local nine = assert(motis.parse_all(load("motis-tokyo.json"), "Tokyo Skytree"))
     local best, later = ride_names(nine[1]), 0
-    for i = 2, #nine do if ride_names(nine[i]) == best then later = later + 1 end end
+    for i = 2, #nine do
+        if ride_names(nine[i]) == best then later = later + 1 end
+    end
     check("later trains of the best line kept", later >= 1, later)
 end
 
@@ -595,7 +830,9 @@ local function lines_of(items)
     for _, it in ipairs(items) do
         for _, l in ipairs(it) do
             local t = {}
-            for _, sp in ipairs(l) do t[#t + 1] = sp.text end
+            for _, sp in ipairs(l) do
+                t[#t + 1] = sp.text
+            end
             out[#out + 1] = table.concat(t)
         end
     end
@@ -603,12 +840,16 @@ local function lines_of(items)
 end
 local function fit_all(out, width, rows)
     if #out > rows then return false, #out .. " lines" end
-    for _, l in ipairs(out) do if fmt.width(l) > width then return false, l end end
+    for _, l in ipairs(out) do
+        if fmt.width(l) > width then return false, l end
+    end
     return true
 end
 local function window(route, from, to, step, w, h, extra)
     local st = { from = { name = from }, to = { name = to }, route = route, step = step }
-    for k, v in pairs(extra or {}) do st[k] = v end
+    for k, v in pairs(extra or {}) do
+        st[k] = v
+    end
     local items, sel = panel.transit_lines(st, w, h)
     return lines_of(items), sel, items
 end
@@ -626,9 +867,14 @@ for _, size in ipairs({ { 38, 40 }, { 38, 26 }, { 38, 12 }, { 38, 7 } }) do
     local w, h = size[1], size[2]
     local ok_all, seen = true, true
     for step = 0, #gujo.steps do
-        local out, sel, items = window(gujo, "郡上八幡 城下町プラザ前の長い名前のある停留所", "小布施", step, w, h)
+        local out, sel, items =
+            window(gujo, "郡上八幡 城下町プラザ前の長い名前のある停留所", "小布施", step, w, h)
         local ok, why = fit_all(out, w, h)
-        if not ok then ok_all = false; check(string.format("gujo fits %dx%d step %d", w, h, step), false, why) break end
+        if not ok then
+            ok_all = false
+            check(string.format("gujo fits %dx%d step %d", w, h, step), false, why)
+            break
+        end
         if step > 0 and h >= 12 and not sel then seen = false end
         if sel and step > 0 and h >= 12 then
             local t = table.concat(lines_of({ items[sel] }), "\n")

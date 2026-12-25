@@ -6,8 +6,13 @@
 local M = {}
 
 M.DIRS = {}
-for _, d in ipairs({ os.getenv("TZDIR") or false, "/usr/share/zoneinfo", "/usr/lib/zoneinfo",
-    "/usr/share/lib/zoneinfo", "/etc/zoneinfo" }) do
+for _, d in ipairs({
+    os.getenv("TZDIR") or false,
+    "/usr/share/zoneinfo",
+    "/usr/lib/zoneinfo",
+    "/usr/share/lib/zoneinfo",
+    "/etc/zoneinfo",
+}) do
     if d then M.DIRS[#M.DIRS + 1] = d end
 end
 
@@ -33,7 +38,9 @@ end
 function M.epoch(iso)
     local y, mo, d, h, mi, s, rest = iso:match("^(%d+)-(%d+)-(%d+)T(%d+):(%d+):?(%d*)(.*)$")
     if not y then return nil end
-    local t = days(tonumber(y), tonumber(mo), tonumber(d)) * 86400 + tonumber(h) * 3600 + tonumber(mi) * 60
+    local t = days(tonumber(y), tonumber(mo), tonumber(d)) * 86400
+        + tonumber(h) * 3600
+        + tonumber(mi) * 60
         + (tonumber(s) or 0)
     local sign, oh, om = rest:match("^%.?%d*([+-])(%d%d):?(%d%d)")
     if sign then
@@ -52,7 +59,9 @@ local function hms(s, i)
     if m then
         secs, j = secs + tonumber(m) * 60, k
         local sec, l = s:match("^:(%d+)()", j)
-        if sec then secs, j = secs + tonumber(sec), l end
+        if sec then
+            secs, j = secs + tonumber(sec), l
+        end
     end
     return sign == "-" and -secs or secs, j
 end
@@ -89,7 +98,11 @@ function M.parse_rule(s)
     i = abbr(s, i)
     if not i then return nil end
     local doff, j = hms(s, i)
-    if doff then r.dst, i = -doff, j else r.dst = r.std + 3600 end
+    if doff then
+        r.dst, i = -doff, j
+    else
+        r.dst = r.std + 3600
+    end
     r.start, i = change(s, i)
     if not r.start then return nil end
     r.stop, i = change(s, i)
@@ -103,7 +116,9 @@ local function moment(y, c)
     local day = first + (c.d - (first + 4) % 7) % 7 + (c.w - 1) * 7
     if c.w == 5 then
         local last = (c.m == 12 and days(y + 1, 1, 1) or days(y, c.m + 1, 1)) - 1
-        while day > last do day = day - 7 end
+        while day > last do
+            day = day - 7
+        end
     end
     return day * 86400 + c.t
 end
@@ -133,7 +148,10 @@ function M.rule_of(tz)
                 local data = f:read("a")
                 f:close()
                 local footer = data:sub(1, 4) == "TZif" and data:match("\n([^\n]+)\n$")
-                if footer then rules[key] = footer; break end
+                if footer then
+                    rules[key] = footer
+                    break
+                end
             end
         end
     end

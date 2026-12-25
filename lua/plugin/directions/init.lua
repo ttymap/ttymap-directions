@@ -26,24 +26,24 @@ local CREDIT = "Directions: OSRM by FOSSGIS, © OpenStreetMap contributors"
 local TRANSIT_CREDIT = "Journeys: Transitous (transitous.org/sources), © OpenStreetMap contributors"
 -- Transitous asks every client to name itself, its version and a contact.
 local USER_AGENT = "ttymap-directions/0.1 (https://github.com/ttymap/ttymap-directions)"
-local SLOW = 3            -- seconds: a journey still not here is slow
+local SLOW = 3 -- seconds: a journey still not here is slow
 local RECENT = 8
 
 local settings
 local win, tick, marks, credit, follower
-local ends = { from = nil, to = nil }  -- { name, lon, lat } each
+local ends = { from = nil, to = nil } -- { name, lon, lat } each
 local profile = 1
-local step = 0            -- the selected turn in the window, 0 for none
-local boxing = false      -- the search box is open
-local choosing = nil      -- { label, keys, reopen } while an end is chosen on the map
-local recent = {}         -- places chosen this session, newest first
-local route = nil         -- osrm.parse's, with lod, cum, box, profile
-local job = nil           -- { job, url, dest } while a route is fetched
-local status = nil        -- a quiet line: why there is no route
-local labels = {}         -- the last frame's names, for searching the view
-local map_cols = 80       -- the map's width, as the last frame had it
-local center_name = nil   -- the place at the map's center, from the tiles
-local win_width = 40      -- the window's width inside, as items() last got it
+local step = 0 -- the selected turn in the window, 0 for none
+local boxing = false -- the search box is open
+local choosing = nil -- { label, keys, reopen } while an end is chosen on the map
+local recent = {} -- places chosen this session, newest first
+local route = nil -- osrm.parse's, with lod, cum, box, profile
+local job = nil -- { job, url, dest } while a route is fetched
+local status = nil -- a quiet line: why there is no route
+local labels = {} -- the last frame's names, for searching the view
+local map_cols = 80 -- the map's width, as the last frame had it
+local center_name = nil -- the place at the map's center, from the tiles
+local win_width = 40 -- the window's width inside, as items() last got it
 -- Rows inside the window, as items() last got them; a ttymap that does
 -- not say gets the fewest rows a side window has.
 local GUESS_ROWS = 10
@@ -52,9 +52,9 @@ local win_rows = GUESS_ROWS
 local SIZE = { height = 40 }
 local want_fit = false
 local last_request = { now = -math.huge, os = 0 }
-local waiting = nil       -- a request held back by the rate limit
+local waiting = nil -- a request held back by the rate limit
 local memo, memo_order = {}, {}
-local journeys = {}       -- Transitous answers by URL, for the session
+local journeys = {} -- Transitous answers by URL, for the session
 local open_window, stop_flight
 
 ------------------------------------------------------------
@@ -63,9 +63,7 @@ local open_window, stop_flight
 ------------------------------------------------------------
 local on_tick
 
-local function needed()
-    return win ~= nil or boxing or choosing ~= nil or job ~= nil or waiting ~= nil or route ~= nil
-end
+local function needed() return win ~= nil or boxing or choosing ~= nil or job ~= nil or waiting ~= nil or route ~= nil end
 
 local function update_tick()
     if needed() and not tick then
@@ -83,10 +81,19 @@ local function profile_name() return PROFILES[profile] end
 
 local function clear_route()
     route, status = nil, nil
-    if job then job.job:cancel(); job = nil end
+    if job then
+        job.job:cancel()
+        job = nil
+    end
     waiting = nil
-    if marks then marks:remove(); marks = nil end
-    if credit then credit:remove(); credit = nil end
+    if marks then
+        marks:remove()
+        marks = nil
+    end
+    if credit then
+        credit:remove()
+        credit = nil
+    end
     if stop_flight then stop_flight() end
 end
 
@@ -119,7 +126,9 @@ end
 local function remember(url, value)
     if not memo[url] then memo_order[#memo_order + 1] = url end
     memo[url] = value
-    while #memo_order > 8 do memo[table.remove(memo_order, 1)] = nil end
+    while #memo_order > 8 do
+        memo[table.remove(memo_order, 1)] = nil
+    end
 end
 
 local function transit(url) return url:find(settings.transit_url, 1, true) == 1 end
@@ -138,22 +147,31 @@ local function send(url, dest)
 end
 
 -- FOSSGIS asks for at most one request a second.
-local function may_send()
-    return ttymap.now() - last_request.now >= 1 and os.time() > last_request.os
-end
+local function may_send() return ttymap.now() - last_request.now >= 1 and os.time() > last_request.os end
 
 local function request()
     local a, b = ends.from, ends.to
     clear_route()
-    if not (a and b) then update_tick(); return end
+    if not (a and b) then
+        update_tick()
+        return
+    end
     local url = profile_name() == "transit" and motis.url(settings.transit_url, a, b)
         or osrm.url(settings.url, profile_name(), a, b)
     local hit = memo[url]
     local j = journeys[url]
     -- A journey "now" is good until it leaves; then it is asked again.
-    if j and (j.err or (j.route.leaves or 0) > os.time()) then hit = j elseif j then journeys[url] = nil end
+    if j and (j.err or (j.route.leaves or 0) > os.time()) then
+        hit = j
+    elseif j then
+        journeys[url] = nil
+    end
     if hit then
-        if hit.route then show(hit.route, b.name) else fail(hit.err) end
+        if hit.route then
+            show(hit.route, b.name)
+        else
+            fail(hit.err)
+        end
     elseif may_send() then
         send(url, b.name)
     else
@@ -199,7 +217,9 @@ local function drain_route()
     end
     local answer, perr = ttymap.json.parse(body)
     local r, why = nil, perr
-    if answer then r, why = (transit(url) and motis or osrm).parse(answer, dest) end
+    if answer then
+        r, why = (transit(url) and motis or osrm).parse(answer, dest)
+    end
     local keep = transit(url) and function(u, v) journeys[u] = v end or remember
     if r then
         keep(url, { route = r })
@@ -290,9 +310,7 @@ end
 
 local function normals(k)
     route.normals = route.normals or {}
-    if not route.normals[k] then
-        route.normals[k] = normals_of(route.lod:get(k))
-    end
+    if not route.normals[k] then route.normals[k] = normals_of(route.lod:get(k)) end
     return route.normals[k]
 end
 
@@ -302,7 +320,10 @@ end
 -- With `edge`, one more line on each side in that color outlines it.
 local function draw_3d(frame, pts, nor, color, edge)
     local eye = frame:eye()
-    if not eye then frame:polyline(pts, color); return end
+    if not eye then
+        frame:polyline(pts, color)
+        return
+    end
     local per_metre = 2 * math.tan(math.rad(eye.fov / 2)) / frame:area_width() / 2 * settings.width_3d
     local left, right, outer_l, outer_r = {}, {}, {}, {}
     local ex, ey = eye.lon, eye.lat
@@ -357,7 +378,9 @@ local function draw_legs(frame)
                 if three then
                     frame:polyline(pts, "muted")
                 else
-                    for _, d in ipairs(line.dashes(pts, mpc)) do frame:polyline(d, "muted") end
+                    for _, d in ipairs(line.dashes(pts, mpc)) do
+                        frame:polyline(d, "muted")
+                    end
                 end
             else
                 local tone = line.readable(l.color or settings.color, bright)
@@ -380,10 +403,10 @@ local function draw_legs(frame)
                         frame:polyline(north, tone)
                     end
                 end
-                for _, st in ipairs(l.stops) do frame:point(st[1], st[2], "•", tone) end
-                if l.lon then
-                    frame:point(l.lon, l.lat, "●", tone)
+                for _, st in ipairs(l.stops) do
+                    frame:point(st[1], st[2], "•", tone)
                 end
+                if l.lon then frame:point(l.lon, l.lat, "●", tone) end
             end
         end
     end
@@ -402,7 +425,11 @@ local function draw(frame)
     if cam.mode == "3d" then
         -- The ground near the camera is finer than at its pivot.
         local k3 = math.max(0, k - 2)
-        if settings.bold then draw_3d(frame, route.lod:get(k3), normals(k3), settings.color) else frame:polyline(route.lod:get(k3), settings.color) end
+        if settings.bold then
+            draw_3d(frame, route.lod:get(k3), normals(k3), settings.color)
+        else
+            frame:polyline(route.lod:get(k3), settings.color)
+        end
     else
         local box = view_box(frame, cam, mpc)
         local sets = runs(k)
@@ -420,7 +447,7 @@ end
 -- middle, and a box above the bottom row saying what Enter and Esc do.
 local function draw_choosing(frame)
     local text = entry.choosing_text(choosing.label)
-    if not frame.text_at then  -- ttymap before 0.14
+    if not frame.text_at then -- ttymap before 0.14
         frame:text_anchored("bottom", 1, text, "muted", { front = true })
         return
     end
@@ -439,8 +466,7 @@ local function draw_choosing(frame)
     local top = frame:area_height() - #box - 1
     local solid = ttymap.opt.render.style == "bright"
     for i, l in ipairs(box) do
-        frame:text_at(col, top + i - 1, l, (i == 2 and not solid) and "body" or settings.color,
-            { reverse = solid })
+        frame:text_at(col, top + i - 1, l, (i == 2 and not solid) and "body" or settings.color, { reverse = solid })
     end
 end
 
@@ -467,7 +493,7 @@ end
 ------------------------------------------------------------
 -- Flying along the route
 ------------------------------------------------------------
-local flying = nil  -- { stop_key, reopen } while a flight runs
+local flying = nil -- { stop_key, reopen } while a flight runs
 
 -- After the flight, or once the user takes the camera: the window comes
 -- back as it was, the same turn selected.
@@ -496,19 +522,29 @@ local function fly_along()
     local speed = flight.speed(total, T)
     local t, heading = 0, nil
     local f
-    f = ttymap.map.follow({ on_cancel = function()
-        if follower == f then follower = nil end
-        landed()
-    end })
+    f = ttymap.map.follow({
+        on_cancel = function()
+            if follower == f then follower = nil end
+            landed()
+        end,
+    })
     follower = f
     flying = { reopen = win ~= nil }
-    if win then win:close(); win = nil end
-    local ok, key = pcall(ttymap.register_keybind, { id = "directions_stop", key = "Esc",
-        label = "Stop flying the route", invoke = stop_flight })
+    if win then
+        win:close()
+        win = nil
+    end
+    local ok, key = pcall(
+        ttymap.register_keybind,
+        { id = "directions_stop", key = "Esc", label = "Stop flying the route", invoke = stop_flight }
+    )
     if ok then flying.stop_key = key end
     local handle
     handle = ttymap.on_tick(function(frame, dt)
-        if follower ~= f or not route then handle:remove(); return end
+        if follower ~= f or not route then
+            handle:remove()
+            return
+        end
         t = t + dt
         local d = flight.position(t, T, total)
         local lon, lat = line.along(route.line, route.cum, d)
@@ -520,8 +556,13 @@ local function fly_along()
         if want then heading = flight.turn(heading, want, settings.turn_rate, dt) end
         local zoom = flight.zoom(speed, lat, frame:area_width() / settings.cross_secs, 8, 17)
         f:set({ lon = lon, lat = lat, heading = heading, pitch = 60, mode = "3d", zoom = zoom })
-        frame:text_anchored("bottom", 1, " Flying the route · Esc stops · any map key takes over ",
-            "muted", { front = true })
+        frame:text_anchored(
+            "bottom",
+            1,
+            " Flying the route · Esc stops · any map key takes over ",
+            "muted",
+            { front = true }
+        )
         if t >= T then
             handle:remove()
             if follower == f then follower = nil end
@@ -543,22 +584,29 @@ local function remember_place(p)
         if same(recent[i], p) then table.remove(recent, i) end
     end
     table.insert(recent, 1, { name = p.name, lon = p.lon, lat = p.lat, kind = "recent" })
-    while #recent > RECENT do table.remove(recent) end
+    while #recent > RECENT do
+        table.remove(recent)
+    end
 end
 
 local function center_row()
     local cam = ttymap.map.camera()
-    return { name = center_name and ("Map center, " .. center_name) or "Map center",
-        short = "Map center", lon = cam.lon, lat = cam.lat, kind = "center" }
+    return {
+        name = center_name and ("Map center, " .. center_name) or "Map center",
+        short = "Map center",
+        lon = cam.lon,
+        lat = cam.lat,
+        kind = "center",
+    }
 end
 
 local function quick()
     local out = { center_row() }
     local saved = location.cached()
-    if saved then
-        out[#out + 1] = { name = "Saved location", lon = saved.lon, lat = saved.lat, kind = "saved" }
+    if saved then out[#out + 1] = { name = "Saved location", lon = saved.lon, lat = saved.lat, kind = "saved" } end
+    for _, p in ipairs(recent) do
+        out[#out + 1] = p
     end
-    for _, p in ipairs(recent) do out[#out + 1] = p end
     return out
 end
 
@@ -584,9 +632,7 @@ local function short(c)
     return n:match("^([^,;]+)") or n
 end
 
-local function place_of(c)
-    return { name = short(c), lon = c.lon, lat = c.lat }
-end
+local function place_of(c) return { name = short(c), lon = c.lon, lat = c.lat } end
 
 local function request_route()
     step = 0
@@ -602,14 +648,20 @@ local open_box
 
 -- What a box's callback asked for, once the box is no longer open.
 local function follow(action)
-    if action and action.switch then open_box(action.switch) else closed() end
+    if action and action.switch then
+        open_box(action.switch)
+    else
+        closed()
+    end
 end
 
 local function stop_choosing()
     local c = choosing
     if not c then return end
     choosing = nil
-    for _, k in ipairs(c.keys) do k:remove() end
+    for _, k in ipairs(c.keys) do
+        k:remove()
+    end
     if c.reopen then open_window() end
     update_tick()
 end
@@ -618,17 +670,28 @@ end
 -- the center, and Esc, which opens `from_box` again.
 local function choose(label, from_box, pick)
     choosing = { label = label, keys = {}, reopen = win ~= nil }
-    if win then win:close(); win = nil end
-    choosing.keys[1] = ttymap.register_keybind({ id = "directions_take", key = "Enter",
-        label = "Take the map center", invoke = function()
+    if win then
+        win:close()
+        win = nil
+    end
+    choosing.keys[1] = ttymap.register_keybind({
+        id = "directions_take",
+        key = "Enter",
+        label = "Take the map center",
+        invoke = function()
             stop_choosing()
             follow(pick(place_of(center_row())))
-        end })
-    choosing.keys[2] = ttymap.register_keybind({ id = "directions_back", key = "Esc",
-        label = "Back to the box", invoke = function()
+        end,
+    })
+    choosing.keys[2] = ttymap.register_keybind({
+        id = "directions_back",
+        key = "Esc",
+        label = "Back to the box",
+        invoke = function()
             stop_choosing()
             open_box(from_box)
-        end })
+        end,
+    })
     boxing = false
     update_tick()
     return { close = true }
@@ -703,15 +766,32 @@ local cache = { key = nil, items = nil, selected = nil }
 
 local function build_items(width)
     local slow = job ~= nil and ttymap.now() - job.sent > SLOW
-    local key = table.concat({ width, win_rows, step, profile, tostring(route), tostring(status),
-        tostring(job), tostring(waiting), tostring(ends.from), tostring(ends.to), tostring(slow) }, "|")
+    local key = table.concat({
+        width,
+        win_rows,
+        step,
+        profile,
+        tostring(route),
+        tostring(status),
+        tostring(job),
+        tostring(waiting),
+        tostring(ends.from),
+        tostring(ends.to),
+        tostring(slow),
+    }, "|")
     if cache.key == key then return cache.items end
     local journey = (route and route.legs) or (not route and profile_name() == "transit")
     local lines = journey and panel.transit_lines or panel.lines
     local items, selected = lines({
-        from = ends.from, to = ends.to, route = route, step = step, status = status,
-        pending = job ~= nil or waiting ~= nil, slow = slow,
-        profile = route and route.profile, profile_name = route and PROFILE_NAME[route.profile],
+        from = ends.from,
+        to = ends.to,
+        route = route,
+        step = step,
+        status = status,
+        pending = job ~= nil or waiting ~= nil,
+        slow = slow,
+        profile = route and route.profile,
+        profile_name = route and PROFILE_NAME[route.profile],
     }, width, win_rows)
     cache.key, cache.items, cache.selected = key, items, selected
     return items
@@ -754,20 +834,41 @@ end
 
 local function handle_key(key)
     local char = key.code == "Char" and not key.ctrl and not key.alt and key.char
-    if key.ctrl and key.char == "x" then clear_all(); return end
-    if key.code == "Left" then set_profile(-1); return end
-    if key.code == "Right" or char == "m" then set_profile(1); return end
-    if window.up_pressed(key) or char == "k" then move(-1); return end
-    if window.down_pressed(key) or char == "j" then move(1); return end
+    if key.ctrl and key.char == "x" then
+        clear_all()
+        return
+    end
+    if key.code == "Left" then
+        set_profile(-1)
+        return
+    end
+    if key.code == "Right" or char == "m" then
+        set_profile(1)
+        return
+    end
+    if window.up_pressed(key) or char == "k" then
+        move(-1)
+        return
+    end
+    if window.down_pressed(key) or char == "j" then
+        move(1)
+        return
+    end
     if key.code == "Enter" then
         local s = route and route.steps[step]
         if s then ttymap.map.fly({ lon = s.lon, lat = s.lat, zoom = 17 }, { duration = 0.5 }) end
-    elseif char == "f" then open_box(ask_one("from"))
-    elseif char == "t" then open_box(ask_one("to"))
-    elseif char == "s" then swap()
-    elseif char == "p" then fly_along()
-    elseif char == "n" then next_journey()
-    elseif window.is_close_key(key) then close_window()
+    elseif char == "f" then
+        open_box(ask_one("from"))
+    elseif char == "t" then
+        open_box(ask_one("to"))
+    elseif char == "s" then
+        swap()
+    elseif char == "p" then
+        fly_along()
+    elseif char == "n" then
+        next_journey()
+    elseif window.is_close_key(key) then
+        close_window()
     else
         return { ignore = true }
     end
@@ -801,7 +902,9 @@ open_window = function()
         handle_key = handle_key,
     }
     local sized = { width = SIZE.width, height = SIZE.height }
-    for k, v in pairs(spec) do sized[k] = v end
+    for k, v in pairs(spec) do
+        sized[k] = v
+    end
     local ok, w = pcall(ttymap.window.open, sized)
     -- A ttymap before window sizes knows no `width` or `height`.
     local err = not ok and tostring(w) or ""
@@ -816,13 +919,20 @@ end
 
 -- `D`: the box for From, then To. During a flight it only stops it.
 local function directions()
-    if flying then stop_flight(); return end
+    if flying then
+        stop_flight()
+        return
+    end
     open_box(ask_both())
 end
 
 -- "Show the route": the window again after it was closed.
 local function show_route()
-    if route or status then open_window() else directions() end
+    if route or status then
+        open_window()
+    else
+        directions()
+    end
 end
 
 --- Set both ends and the profile at once and ask for the route, for
@@ -843,13 +953,26 @@ M.open, M.clear, M.fly_along, M.stop_flight = directions, clear_all, fly_along, 
 M.show = show_route
 --- What the plugin holds, for tests and scripts.
 function M.state()
-    return { ends = ends, profile = PROFILES[profile], route = route, status = status,
-             pending = job ~= nil or waiting ~= nil, tick = tick ~= nil, step = step,
-             boxing = boxing, choosing = choosing and choosing.label, recent = recent,
-             window = win ~= nil, rows = win_rows }
+    return {
+        ends = ends,
+        profile = PROFILES[profile],
+        route = route,
+        status = status,
+        pending = job ~= nil or waiting ~= nil,
+        tick = tick ~= nil,
+        step = step,
+        boxing = boxing,
+        choosing = choosing and choosing.label,
+        recent = recent,
+        window = win ~= nil,
+        rows = win_rows,
+    }
 end
 M.handle_key = handle_key
-M.select = function(i) step = i; go_to_step(i) end
+M.select = function(i)
+    step = i
+    go_to_step(i)
+end
 
 function M.setup(opts)
     settings = options.merge({
@@ -858,18 +981,20 @@ function M.setup(opts)
         transit_url = motis.DEFAULT_URL,
         color = (ttymap.opt.render.style == "bright") and "#af00af" or "#ff5fff",
         cache_secs = 0,
-        fly_secs = false,   -- false: by the route's length (flight.seconds)
-        cross_secs = 16,    -- the ground crosses the screen in this many seconds
-        turn_rate = 45,     -- degrees a second the camera turns at most
-        width_3d = 1.2,     -- dots between the 3D line and each of its side lines
+        fly_secs = false, -- false: by the route's length (flight.seconds)
+        cross_secs = 16, -- the ground crosses the screen in this many seconds
+        turn_rate = 45, -- degrees a second the camera turns at most
+        width_3d = 1.2, -- dots between the 3D line and each of its side lines
         bold = true,
     }, opts)
-    ttymap.register_palette_command({ id = "directions", key = settings.key,
-        label = "Directions", invoke = directions })
-    ttymap.register_palette_command({ id = "directions_show", label = "Show the route",
-        invoke = show_route })
-    ttymap.register_palette_command({ id = "directions_clear", label = "Clear directions",
-        invoke = clear_all })
+    ttymap.register_palette_command({
+        id = "directions",
+        key = settings.key,
+        label = "Directions",
+        invoke = directions,
+    })
+    ttymap.register_palette_command({ id = "directions_show", label = "Show the route", invoke = show_route })
+    ttymap.register_palette_command({ id = "directions_clear", label = "Clear directions", invoke = clear_all })
 end
 
 return M

@@ -9,14 +9,11 @@ M.DEFAULT_URL = "https://routing.openstreetmap.de/routed-{profile}/route/v1/driv
 
 M.PROFILES = { "car", "bike", "foot" }
 
-local function coord(p)
-    return string.format("%.6f,%.6f", p.lon, p.lat)
-end
+local function coord(p) return string.format("%.6f,%.6f", p.lon, p.lat) end
 
 function M.url(base, profile, from, to)
     local url = base:gsub("{profile}", profile)
-    return url .. coord(from) .. ";" .. coord(to)
-        .. "?overview=full&geometries=polyline6&steps=true"
+    return url .. coord(from) .. ";" .. coord(to) .. "?overview=full&geometries=polyline6&steps=true"
 end
 
 --- Google's encoded polyline with `precision` decimals, as `{ lon, lat }` pairs.
@@ -56,8 +53,14 @@ local TURN = {
 }
 
 local ARROW = {
-    uturn = "↶", ["sharp right"] = "↱", right = "→", ["slight right"] = "↗",
-    straight = "↑", ["slight left"] = "↖", left = "←", ["sharp left"] = "↰",
+    uturn = "↶",
+    ["sharp right"] = "↱",
+    right = "→",
+    ["slight right"] = "↗",
+    straight = "↑",
+    ["slight left"] = "↖",
+    left = "←",
+    ["sharp left"] = "↰",
 }
 
 local function road(step)
@@ -130,9 +133,7 @@ function M.parse(answer, dest)
         return nil, tostring(answer.message or answer.code or "unknown error")
     end
     local r = type(answer.routes) == "table" and answer.routes[1]
-    if type(r) ~= "table" or type(r.geometry) ~= "string" then
-        return nil, "no route between these places"
-    end
+    if type(r) ~= "table" or type(r.geometry) ~= "string" then return nil, "no route between these places" end
     local route = {
         distance = tonumber(r.distance) or 0,
         duration = tonumber(r.duration) or 0,
@@ -150,9 +151,13 @@ function M.parse(answer, dest)
                     arrow = M.arrow(s),
                     distance = tonumber(s.distance) or 0,
                     duration = tonumber(s.duration) or 0,
-                    lon = loc[1], lat = loc[2],
-                    type = s.maneuver.type, exit = s.maneuver.exit, mode = s.mode,
-                    name = s.name, ref = s.ref,
+                    lon = loc[1],
+                    lat = loc[2],
+                    type = s.maneuver.type,
+                    exit = s.maneuver.exit,
+                    mode = s.mode,
+                    name = s.name,
+                    ref = s.ref,
                 }
             end
         end

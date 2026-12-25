@@ -15,7 +15,9 @@ local function simplify(xs, ys, tol)
     local n = #xs
     if n <= 2 then
         local all = {}
-        for i = 1, n do all[i] = i end
+        for i = 1, n do
+            all[i] = i
+        end
         return all
     end
     local keep = { [1] = true, [n] = true }
@@ -38,12 +40,16 @@ local function simplify(xs, ys, tol)
                 local qx, qy = px - t * dx, py - t * dy
                 d2 = qx * qx + qy * qy
             end
-            if d2 > worst then worst, at = d2, i end
+            if d2 > worst then
+                worst, at = d2, i
+            end
         end
         if at and worst > tol2 then
             keep[at] = true
-            stack[#stack + 1] = a; stack[#stack + 1] = at
-            stack[#stack + 1] = at; stack[#stack + 1] = b
+            stack[#stack + 1] = a
+            stack[#stack + 1] = at
+            stack[#stack + 1] = at
+            stack[#stack + 1] = b
         end
     end
     local out = {}
@@ -59,13 +65,17 @@ end
 --- first time it is asked for.
 function M.levels(points)
     local xs, ys = {}, {}
-    for i, p in ipairs(points) do xs[i], ys[i] = merc(p) end
+    for i, p in ipairs(points) do
+        xs[i], ys[i] = merc(p)
+    end
     local cache = {}
     return {
         get = function(_, k)
             if not cache[k] then
                 local line = {}
-                for j, i in ipairs(simplify(xs, ys, 2 ^ k)) do line[j] = points[i] end
+                for j, i in ipairs(simplify(xs, ys, 2 ^ k)) do
+                    line[j] = points[i]
+                end
                 cache[k] = line
             end
             return cache[k]
@@ -95,9 +105,7 @@ function M.chunks(pts, size)
 end
 
 --- Whether boxes `a` and `b` ({ w, s, e, n }) overlap.
-function M.overlaps(a, b)
-    return a[1] <= b[3] and b[1] <= a[3] and a[2] <= b[4] and b[2] <= a[4]
-end
+function M.overlaps(a, b) return a[1] <= b[3] and b[1] <= a[3] and a[2] <= b[4] and b[2] <= a[4] end
 
 --- The level for a view `mpc` metres a cell: a cell is 2 dots across,
 --- so half a dot of error is mpc / 4.
@@ -144,7 +152,11 @@ function M.along(points, cum, d)
     local lo, hi = 1, n
     while hi - lo > 1 do
         local mid = (lo + hi) // 2
-        if cum[mid] <= d then lo = mid else hi = mid end
+        if cum[mid] <= d then
+            lo = mid
+        else
+            hi = mid
+        end
     end
     local seg = cum[hi] - cum[lo]
     local t = seg > 0 and (d - cum[lo]) / seg or 0
@@ -214,7 +226,12 @@ function M.readable(hex, bright)
         local l = luminance(c[1], c[2], c[3])
         if (math.max(l, back) + 0.05) / (math.min(l, back) + 0.05) >= 3 then
             if i == 0 then return hex end
-            return string.format("#%02x%02x%02x", math.floor(c[1] + 0.5), math.floor(c[2] + 0.5), math.floor(c[3] + 0.5))
+            return string.format(
+                "#%02x%02x%02x",
+                math.floor(c[1] + 0.5),
+                math.floor(c[2] + 0.5),
+                math.floor(c[3] + 0.5)
+            )
         end
     end
     return bright and "#000000" or "#ffffff"
