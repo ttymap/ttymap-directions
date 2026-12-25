@@ -51,6 +51,7 @@ local recent = {} -- places chosen this session, newest first
 ---@field legs? table[] a journey's, from motis
 ---@field list? directions.Route[]
 ---@field index? integer
+---@field count? integer
 ---@field leaves? number
 ---@field lod table
 ---@field box number[]
@@ -462,6 +463,13 @@ local function draw(frame)
     local cam = frame:camera()
     local mpc = mpc_of(frame, cam)
     local k = line.level_for(mpc)
+    -- The router's other routes, faint and thin, under the chosen one.
+    for _, o in ipairs(route.list or {}) do
+        if o ~= route then
+            o.lod = o.lod or line.levels(o.line)
+            frame:polyline(o.lod:get(cam.mode == "3d" and math.max(0, k - 2) or k), "muted")
+        end
+    end
     if cam.mode == "3d" then
         -- The ground near the camera is finer than at its pivot.
         local k3 = math.max(0, k - 2)
@@ -844,7 +852,7 @@ local function move(dir)
     go_to_step(step)
 end
 
--- The next of the answer's journeys, the first again after the last.
+-- The next of the answer's journeys or routes, the first again after the last.
 local function next_journey()
     if not (route and route.list and #route.list > 1) then return end
     show(route.list[route.index % #route.list + 1])
@@ -925,7 +933,7 @@ open_window = function()
             { key = "m, ← →", label = "car, bicycle, foot, train & bus, train, bus" },
             { key = "s", label = "swap From and To" },
             { key = "j/k, ↑ ↓", label = "move through the turns or legs" },
-            { key = "n", label = "the next train or bus journey" },
+            { key = "n", label = "the next route or journey" },
             { key = "Enter", label = "go close to the turn or stop" },
             { key = "p", label = "fly along the route (3D)" },
             { key = "C-x", label = "clear the route" },

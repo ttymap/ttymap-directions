@@ -560,6 +560,43 @@ do
     check("room to breathe", text(items[1]) == "" and text(items[4]) == "", text(items[1]))
 end
 
+-- Alternative routes: OSRM is asked for up to two besides the best, and
+-- the window says which of how many while there is more than one.
+check(
+    "osrm asks for alternatives",
+    osrm.url("https://x/routed-{profile}/route/v1/driving/", "foot", { lon = 1, lat = 2 }, { lon = 3, lat = 4 })
+        :find("&alternatives=2", 1, true) ~= nil
+)
+do
+    local all = assert(osrm.parse_all(load("car-tokyo-yokohama.json"), "Yokohama"))
+    check("two routes by car", #all == 2 and all[1].count == 2 and all[2].index == 2 and all[1].list == all, #all)
+    check(
+        "the best first",
+        math.floor(all[1].distance) == 31206 and math.floor(all[2].distance) == 33953,
+        all[1].distance
+    )
+    check("each its own line and turns", #all[2].line > 10 and all[2].line ~= all[1].line and #all[2].steps > 0)
+    check("parse gives the best", math.floor(assert(osrm.parse(load("car-tokyo-yokohama.json"))).distance) == 31206)
+    check("one route alone", assert(osrm.parse(load("car-tokyo-skytree.json"))).count == 1)
+    local rome = assert(osrm.parse_all(load("foot-rome.json"), "San Pietro"))
+    check("two routes on foot", #rome == 2, #rome)
+    local function head(r)
+        local items = panel.lines({
+            from = { name = "Tōkyō" },
+            to = { name = "Yokohama" },
+            route = r,
+            step = 0,
+            profile = "car",
+            profile_name = "car",
+        }, 38, 31)
+        return text(items[1]), text(items[5])
+    end
+    local first, sum = head(all[2])
+    check("which of how many", first == " 2 of 2   n next", first)
+    check("its own distance and time", sum:find("34.0 km", 1, true) and sum:find("37 min", 1, true), sum)
+    check("one route: no count", (head(assert(osrm.parse(load("car-tokyo-skytree.json"))))) == "")
+end
+
 -- Local times: the rule closing a zone file, and the instants the
 -- clock changes at.
 local zone = require "plugin.directions.zone"
@@ -990,7 +1027,7 @@ end
 
 -- The plugin: m and ← → go through six modes; each journey asks with its
 -- modes once; a mode that finds nothing says so and names the one with
--- both.
+-- both; n steps through a road's alternatives without asking again.
 do
     local d = require "plugin.directions"
     local real = {
@@ -1013,6 +1050,7 @@ do
         { "transitModes=BUS", "motis-obuse-bus.json" },
         { "transitModes=RAIL", "motis-berlin-train.json" },
         { "api/v6/plan", "motis-berlin-both.json" },
+        { "routed-car", "car-tokyo-yokohama.json" },
     }
     ttymap.http.fetch = function(url)
         fetched[#fetched + 1] = url
@@ -1099,6 +1137,16 @@ do
         d.state().status
     )
     d.clear()
+    d.route(a, b, "car")
+    run()
+    local n = #fetched
+    check("car: the first of two", d.state().route.index == 1 and d.state().route.count == 2)
+    d.handle_key({ code = "Char", char = "n" })
+    run()
+    check("n: the second", d.state().route.index == 2 and d.state().step == 0, d.state().route.index)
+    d.handle_key({ code = "Char", char = "n" })
+    check("n: the first again", d.state().route.index == 1)
+    check("n asks nothing", #fetched == n, #fetched - n)
     d.clear()
     ttymap.http.fetch, ttymap.on_tick, ttymap.now, ttymap.map.fly = real.fetch, real.on_tick, real.now, real.fly
     os.time = real.time -- luacheck: ignore 122

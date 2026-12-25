@@ -36,6 +36,13 @@ says how many rows it got, and on a small screen the blank lines give way
 first, then the sentence, the keys and the ends, and the turns last. An
 older ttymap does not say, and the window then fits its lines to 10 rows.
 
+Where the router finds more than one way, the top line says which of how
+many (`2 of 3   n next`): `n` goes to the next, the first again after the
+last, without asking again, and the window and `p` follow it. The others
+are drawn thin and faint under it. Where it finds one, nothing changes.
+How many there are depends on the place: across Rome two on foot, one by
+car.
+
 ![Tokyo Station to Tokyo Skytree in 3D](assets/directions.png)
 
 ## Trains and buses
@@ -120,7 +127,7 @@ In the window:
 | `s` | swap From and To |
 | `j` `k`, ↑ ↓ | move through the turns or legs; the map goes to each |
 | Enter on a turn or leg | go close to it |
-| `n` | the next train or bus journey of the answer, the first again after the last |
+| `n` | the next route or journey of the answer, the first again after the last |
 | `p` | fly along the route in 3D: the window hides until the flight ends, Esc or any map key stops it, and the window comes back on the same turn |
 | `C-x` | clear the route and both ends |
 | `q`, Esc | close; the route stays on the map until cleared |
@@ -159,7 +166,7 @@ slows down over the last, and flies higher the faster it goes.
 
 | Service | When | What is sent |
 | --- | --- | --- |
-| [OSRM by FOSSGIS](https://routing.openstreetmap.de/) | each route: once both ends are set, and when the mode changes; at most one request a second | the two ends' coordinates and the mode |
+| [OSRM by FOSSGIS](https://routing.openstreetmap.de/) | each route: once both ends are set, and when the mode changes; at most one request a second | the two ends' coordinates, the mode, and that up to two other routes are welcome |
 | ttymap's place search (Nominatim, Photon, GSI) | Enter on From or To | as for ttymap's own search: the query, the area in view, the label language |
 | [Photon](https://photon.komoot.io/) | the same, when the query names a station | the query without 駅 or Station, and the label language |
 | [Transitous](https://transitous.org/) | each journey by train and bus, train or bus: once both ends are set in that mode, and when it is chosen; never while typing or moving the map | the two ends' coordinates, and for *train* or *bus* the kinds of vehicle |
