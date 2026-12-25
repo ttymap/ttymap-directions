@@ -272,8 +272,12 @@ function M.transit_lines(st, width, rows)
     local head, tail = {}, {}
     local function add(list, line, drop) list[#list + 1] = { line = line, drop = drop } end
     local route = st.route
+    local title = st.profile_name and (" " .. st.profile_name) or ""
     if route and (route.count or 1) > 1 and not st.pending and not st.status then
-        add(head, { span(cut(" " .. route.index .. " of " .. route.count .. "   n next", width), "muted") }, 4)
+        title = title .. (title ~= "" and "   " or " ") .. route.index .. " of " .. route.count .. "   n next"
+    end
+    if title ~= "" then
+        add(head, { span(cut(title, width), "muted") }, 4)
     else
         add(head, blank, 1)
     end

@@ -916,6 +916,64 @@ do
     check("transit slow shown", table.concat(out, " "):find("slow", 1, true) ~= nil, table.concat(out, "|"))
 end
 
+-- Train only and bus only: Transitous is asked for those modes alone,
+-- and its answers ride nothing else.
+check(
+    "motis url train",
+    motis.url("https://x/plan", { lon = 1, lat = 2 }, { lon = 3, lat = 4 }, nil, "train")
+        == "https://x/plan?fromPlace=2.000000,1.000000&toPlace=4.000000,3.000000&transitModes=RAIL,TRAM,FUNICULAR,OTHER"
+)
+check(
+    "motis url bus",
+    motis.url("https://x/plan", { lon = 1, lat = 2 }, { lon = 3, lat = 4 }, nil, "bus")
+        == "https://x/plan?fromPlace=2.000000,1.000000&toPlace=4.000000,3.000000&transitModes=BUS,COACH"
+)
+do
+    local TRAIN = {
+        SUBWAY = true,
+        SUBURBAN = true,
+        REGIONAL_RAIL = true,
+        HIGHSPEED_RAIL = true,
+        LONG_DISTANCE = true,
+        NIGHT_RAIL = true,
+        TRAM = true,
+        FUNICULAR = true,
+        OTHER = true,
+    }
+    local BUS = { BUS = true, COACH = true }
+    local function only(file, set)
+        local bad, n = nil, 0
+        for _, r in ipairs(assert(motis.parse_all(load(file), "Schloss Charlottenburg"))) do
+            for _, l in ipairs(r.legs) do
+                if l.mode ~= "WALK" then
+                    n = n + 1
+                    if not set[l.mode] then bad = l.mode .. " " .. l.name end
+                end
+            end
+        end
+        return n > 0 and bad == nil, bad or n
+    end
+    check("train only rides no bus", only("motis-berlin-train.json", TRAIN))
+    check("bus only rides no train", only("motis-berlin-bus.json", BUS))
+    local both = assert(motis.parse(load("motis-berlin-both.json"), "Schloss Charlottenburg"))
+    check("both: train and bus", ride_names(both) == "S5,M45", ride_names(both))
+    local mono = false
+    for _, r in ipairs(assert(motis.parse_all(load("motis-haneda-train.json"), "Haneda"))) do
+        for _, l in ipairs(r.legs) do
+            if l.operator:find("Tokyo Monorail", 1, true) and l.mode == "OTHER" then mono = true end
+        end
+    end
+    check("the monorail is a train (OTHER)", mono)
+    check("no bus to Nagano", motis.parse(load("motis-obuse-bus.json")) == nil)
+end
+do
+    local r = assert(motis.parse(load("motis-berlin-bus.json"), "Schloss Charlottenburg"))
+    local out = window(r, "Alexanderplatz", "Schloss Charlottenburg", 0, 38, 40, { profile_name = "bus" })
+    check("the mode at the top", out[1] == " bus   1 of " .. r.count .. "   n next", out[1])
+    out = window(nil, "A", "B", 0, 38, 20, { pending = true, profile_name = "train" })
+    check("the mode while asking", out[1] == " train", out[1])
+end
+
 -- Line colors readable on the map's style.
 check("dark blue lightened on dark", line.readable("#0066ad", false) ~= "#0066ad", line.readable("#0066ad", false))
 check("dark blue kept on bright", line.readable("#0066ad", true) == "#0066ad", line.readable("#0066ad", true))
@@ -928,6 +986,123 @@ do
     check("dashes", #d == 6, #d)
     local first = d[1]
     check("dash length", math.abs((first[#first][2] - first[1][2]) * 110540 - 10) < 1e-6)
+end
+
+-- The plugin: m and ← → go through six modes; each journey asks with its
+-- modes once; a mode that finds nothing says so and names the one with
+-- both.
+do
+    local d = require "plugin.directions"
+    local real = {
+        fetch = ttymap.http.fetch,
+        cached = ttymap.http.fetch_cached,
+        on_tick = ttymap.on_tick,
+        now = ttymap.now,
+        time = os.time,
+        fly = ttymap.map.fly,
+    }
+    local clock, tick, fetched = 1000, nil, {}
+    ttymap.now = function() return clock end
+    os.time = function() return clock end -- luacheck: ignore 122
+    ttymap.map.fly = function() end
+    ttymap.on_tick = function(fn)
+        tick = fn
+        return { remove = function() end }
+    end
+    local answers = {
+        { "transitModes=BUS", "motis-obuse-bus.json" },
+        { "transitModes=RAIL", "motis-berlin-train.json" },
+        { "api/v6/plan", "motis-berlin-both.json" },
+    }
+    ttymap.http.fetch = function(url)
+        fetched[#fetched + 1] = url
+        local body
+        for _, a in ipairs(answers) do
+            if not body and url:find(a[1], 1, true) then
+                local f = assert(io.open(root .. "/tests/fixtures/" .. a[2]))
+                body = f:read("a")
+                f:close()
+            end
+        end
+        return { try_take = function() return body end, cancel = function() end }
+    end
+    ttymap.http.fetch_cached = ttymap.http.fetch
+    local cam = { lon = 13.35, lat = 52.52, zoom = 12, mode = "2d" }
+    local frame = setmetatable({
+        area_width = function() return 120 end,
+        area_height = function() return 40 end,
+        camera = function() return cam end,
+        meters_per_cell = function() return 20 end,
+        eye = function() return nil end,
+    }, {
+        __index = function()
+            return function() end
+        end,
+    })
+    local function run()
+        clock = clock + 2
+        for _ = 1, 3 do
+            if tick then tick(frame, 0.1) end
+        end
+    end
+    -- After the requests of the tests above, as the rate limit counts.
+    clock = real.time() + 10
+    local a, b = { name = "A", lon = 13.4132, lat = 52.5219 }, { name = "B", lon = 13.2957, lat = 52.5209 }
+    d.route(a, b, "car")
+    run()
+    local profiles = {}
+    for _ = 1, 6 do
+        d.handle_key({ code = "Right" })
+        run()
+        profiles[#profiles + 1] = d.state().profile
+    end
+    check(
+        "m goes through six",
+        table.concat(profiles, ",") == "bike,foot,transit,train,bus,car",
+        table.concat(profiles, ",")
+    )
+    d.handle_key({ code = "Left" })
+    check("← from car is bus", d.state().profile == "bus", d.state().profile)
+    run()
+    local st = d.state()
+    check(
+        "bus finds nothing, train & bus does",
+        st.status == "No bus journey found between these places, but by train & bus there is one.",
+        st.status
+    )
+    d.handle_key({ code = "Left" })
+    run()
+    local modes = {}
+    for _, l in ipairs(d.state().route.legs) do
+        if l.mode ~= "WALK" then modes[#modes + 1] = l.mode end
+    end
+    check(
+        "train only",
+        d.state().profile == "train" and not table.concat(modes, ","):find("BUS"),
+        table.concat(modes, ",")
+    )
+    local tm = {}
+    for _, u in ipairs(fetched) do
+        if u:find("api/v6/plan", 1, true) then tm[#tm + 1] = u:match("transitModes=([%u,]+)") or "-" end
+    end
+    check(
+        "one request each, with its modes",
+        table.concat(tm, " ", 1, 3) == "- RAIL,TRAM,FUNICULAR,OTHER BUS,COACH",
+        table.concat(tm, " ")
+    )
+    d.clear()
+    d.route(a, { name = "C", lon = 13.3, lat = 52.52 }, "bus")
+    run()
+    check(
+        "bus alone: try train & bus",
+        d.state().status == "No bus journey found between these places; try train & bus.",
+        d.state().status
+    )
+    d.clear()
+    d.clear()
+    ttymap.http.fetch, ttymap.on_tick, ttymap.now, ttymap.map.fly = real.fetch, real.on_tick, real.now, real.fly
+    os.time = real.time -- luacheck: ignore 122
+    ttymap.http.fetch_cached = real.cached
 end
 
 print(string.format("%d passed, %d failed", passed, failed))

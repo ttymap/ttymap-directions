@@ -40,8 +40,15 @@ older ttymap does not say, and the window then fits its lines to 10 rows.
 
 ## Trains and buses
 
-`m` or ← → reaches *train & bus*, the fourth mode, as the others: a
-journey leaving now, from [Transitous](https://transitous.org/). Of the
+`m` or ← → reaches *train & bus*, then *train* and *bus*, as the other
+modes: a journey leaving now, from [Transitous](https://transitous.org/).
+*train* rides rails only: trains, the subway, trams, monorails and
+funiculars (Transitous's `RAIL`, `TRAM`, `FUNICULAR` and `OTHER`, where it
+puts monorails); *bus* rides buses and coaches only; both walk where they
+must. Ferries, planes and aerial lifts come only with *train & bus*. The
+window's top line names the mode. Where *train* or *bus* finds nothing, the
+window says so, and that *train & bus* has a journey when its answer is
+already kept, or to try it. Of the
 journeys it answers, the one chosen arrives first when each change counts
 as five minutes more, and a later one wins a tie. A bullet train or a
 train with a fare of its own (Transitous's `HIGHSPEED_RAIL` and
@@ -109,7 +116,7 @@ In the window:
 | Key | What it does |
 | --- | --- |
 | `f`, `t` | change From or To in the box, or choose it on the map |
-| `m`, ← → | car, bicycle, foot or train & bus (asks again) |
+| `m`, ← → | car, bicycle, foot, train & bus, train or bus (asks again) |
 | `s` | swap From and To |
 | `j` `k`, ↑ ↓ | move through the turns or legs; the map goes to each |
 | Enter on a turn or leg | go close to it |
@@ -155,7 +162,7 @@ slows down over the last, and flies higher the faster it goes.
 | [OSRM by FOSSGIS](https://routing.openstreetmap.de/) | each route: once both ends are set, and when the mode changes; at most one request a second | the two ends' coordinates and the mode |
 | ttymap's place search (Nominatim, Photon, GSI) | Enter on From or To | as for ttymap's own search: the query, the area in view, the label language |
 | [Photon](https://photon.komoot.io/) | the same, when the query names a station | the query without 駅 or Station, and the label language |
-| [Transitous](https://transitous.org/) | each journey by train and bus: once both ends are set in that mode, and when it is chosen; never while typing or moving the map | the two ends' coordinates |
+| [Transitous](https://transitous.org/) | each journey by train and bus, train or bus: once both ends are set in that mode, and when it is chosen; never while typing or moving the map | the two ends' coordinates, and for *train* or *bus* the kinds of vehicle |
 
 Each request carries ttymap's User-Agent,
 `ttymap/<version> (https://github.com/Kohei-Wada/ttymap)`, or for Transitous
