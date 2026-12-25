@@ -39,7 +39,7 @@ older ttymap does not say, and the window then fits its lines to 10 rows.
 Where the router finds more than one way, the top line says which of how
 many (`2 of 3   n next`): `n` goes to the next, the first again after the
 last, without asking again, and the window and `p` follow it. The others
-are drawn thin and faint under it. Where it finds one, nothing changes.
+are drawn thin under it, in the route's color dimmed toward the map. Where it finds one, nothing changes.
 How many there are depends on the place: across Rome two on foot, one by
 car.
 

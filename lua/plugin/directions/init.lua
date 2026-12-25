@@ -463,11 +463,12 @@ local function draw(frame)
     local cam = frame:camera()
     local mpc = mpc_of(frame, cam)
     local k = line.level_for(mpc)
-    -- The router's other routes, faint and thin, under the chosen one.
+    -- The router's other routes, thin and in the route's color dimmed, under the chosen one.
+    local other = line.dim(settings.color, ttymap.opt.render.style == "bright", line.DIM) or "muted"
     for _, o in ipairs(route.list or {}) do
         if o ~= route then
             o.lod = o.lod or line.levels(o.line)
-            frame:polyline(o.lod:get(cam.mode == "3d" and math.max(0, k - 2) or k), "muted")
+            frame:polyline(o.lod:get(cam.mode == "3d" and math.max(0, k - 2) or k), other)
         end
     end
     if cam.mode == "3d" then

@@ -1018,6 +1018,28 @@ check("yellow darkened on bright", line.readable("#ffdd3a", true) ~= "#ffdd3a", 
 check("yellow kept on dark", line.readable("#ffdd3a", false) == "#ffdd3a")
 check("readable keeps names", line.readable("muted", false) == "muted")
 do
+    -- The route's hue, dimmed toward each style's background to a lower contrast.
+    local function contrast(hex, bright)
+        local function ch(c)
+            c = c / 255
+            return c <= 0.03928 and c / 12.92 or ((c + 0.055) / 1.055) ^ 2.4
+        end
+        local r, g, b = hex:match("^#(%x%x)(%x%x)(%x%x)$")
+        local l = 0.2126 * ch(tonumber(r, 16)) + 0.7152 * ch(tonumber(g, 16)) + 0.0722 * ch(tonumber(b, 16))
+        local back = bright and 1 or 0.01096
+        return (math.max(l, back) + 0.05) / (math.min(l, back) + 0.05)
+    end
+    for _, case in ipairs({ { "#ff5fff", false }, { "#af00af", true } }) do
+        local d = assert(line.dim(case[1], case[2], line.DIM))
+        local c = contrast(d, case[2])
+        local r, g, b = tonumber(d:sub(2, 3), 16), tonumber(d:sub(4, 5), 16), tonumber(d:sub(6, 7), 16)
+        local name = case[2] and "bright" or "dark"
+        check("dim on " .. name .. ": less contrast", c <= line.DIM and c > line.DIM - 0.6, d .. " " .. c)
+        check("dim on " .. name .. ": still magenta", r > g + 30 and b > g + 30 and math.abs(r - b) < 20, d)
+    end
+    check("dim of a name: none", line.dim("magenta", false, line.DIM) == nil)
+end
+do
     -- 0.001 degrees of latitude is 110.54 m: dashes of 10 m, gaps of 10 m.
     local d = line.dashes({ { 0, 0 }, { 0, 0.0005 }, { 0, 0.001 } }, 10)
     check("dashes", #d == 6, #d)
@@ -1066,7 +1088,9 @@ do
     end
     ttymap.http.fetch_cached = ttymap.http.fetch
     local cam = { lon = 13.35, lat = 52.52, zoom = 12, mode = "2d" }
+    local drawn = {}
     local frame = setmetatable({
+        polyline = function(_, _, color) drawn[color] = (drawn[color] or 0) + 1 end,
         area_width = function() return 120 end,
         area_height = function() return 40 end,
         camera = function() return cam end,
@@ -1146,6 +1170,14 @@ do
     check("n: the second", d.state().route.index == 2 and d.state().step == 0, d.state().route.index)
     d.handle_key({ code = "Char", char = "n" })
     check("n: the first again", d.state().route.index == 1)
+    drawn = {}
+    run()
+    local dim = line.dim(
+        ttymap.opt.render.style == "bright" and "#af00af" or "#ff5fff",
+        ttymap.opt.render.style == "bright",
+        line.DIM
+    )
+    check("the other route in the route's hue, dimmed", (drawn[dim] or 0) > 0 and not drawn.muted, dim)
     check("n asks nothing", #fetched == n, #fetched - n)
     d.clear()
     ttymap.http.fetch, ttymap.on_tick, ttymap.now, ttymap.map.fly = real.fetch, real.on_tick, real.now, real.fly
