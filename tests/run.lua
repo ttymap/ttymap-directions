@@ -87,6 +87,12 @@ check(
 
 local fit = line.fit(line.box(long.line), 200, 67, 0.85)
 check("fit zoom", fit.zoom > 6 and fit.zoom < 8.5, fit.zoom)
+-- Plain Lua 5.4 has no math.sinh; ttymap's build happens to.
+local sinh = rawget(math, "sinh")
+rawset(math, "sinh", nil)
+local plain_ok, plain = pcall(line.fit, line.box(long.line), 200, 67, 0.85)
+rawset(math, "sinh", sinh)
+check("fit without math.sinh", plain_ok and math.abs(plain.lat - fit.lat) < 1e-9, plain)
 
 -- Stations: a query that names one also asks Photon for railway stations,
 -- and the station itself comes first. Saved answers in fixtures/search.

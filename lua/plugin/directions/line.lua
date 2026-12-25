@@ -140,7 +140,9 @@ function M.fit(box, cols, rows, share)
     if w > 0 then z = math.min(z, math.log(share * 2 * cols / (256 * w), 2)) end
     if h > 0 then z = math.min(z, math.log(share * 4 * rows / (256 * h), 2)) end
     local cy = (y1 + y2) / 2
-    local lat = math.deg(math.atan(math.sinh(math.pi * (1 - 2 * cy))))
+    local x = math.pi * (1 - 2 * cy)
+    -- Plain Lua 5.4 has no math.sinh.
+    local lat = math.deg(math.atan((math.exp(x) - math.exp(-x)) / 2))
     return { lon = (box[1] + box[3]) / 2, lat = lat, zoom = z }
 end
 
