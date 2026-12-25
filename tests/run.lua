@@ -32,14 +32,14 @@ check("decode count", #pts == 3, #pts)
 check("decode first", math.abs(pts[1][1] + 120.2) < 1e-9 and math.abs(pts[1][2] - 38.5) < 1e-9)
 check("decode last", math.abs(pts[3][1] + 126.453) < 1e-9 and math.abs(pts[3][2] - 43.252) < 1e-9)
 
-local r = assert(osrm.parse(load("foot-tokyo-skytree.json"), "Tokyo Skytree"))
-check("foot distance", math.floor(r.distance + 0.5) == 5672, r.distance)
-check("foot steps", #r.steps == 45, #r.steps)
-check("foot depart", r.steps[1].text:find("^Head off") ~= nil, r.steps[1].text)
-check("foot arrive", r.steps[#r.steps].text == "Arrive at Tokyo Skytree", r.steps[#r.steps].text)
+local foot = assert(osrm.parse(load("foot-tokyo-skytree.json"), "Tokyo Skytree"))
+check("foot distance", math.floor(foot.distance + 0.5) == 5672, foot.distance)
+check("foot steps", #foot.steps == 45, #foot.steps)
+check("foot depart", foot.steps[1].text:find("^Head off") ~= nil, foot.steps[1].text)
+check("foot arrive", foot.steps[#foot.steps].text == "Arrive at Tokyo Skytree", foot.steps[#foot.steps].text)
 check(
     "foot line starts at depart",
-    math.abs(r.line[1][1] - r.steps[1].lon) < 1e-5 and math.abs(r.line[1][2] - r.steps[1].lat) < 1e-5
+    math.abs(foot.line[1][1] - foot.steps[1].lon) < 1e-5 and math.abs(foot.line[1][2] - foot.steps[1].lat) < 1e-5
 )
 
 local long = assert(osrm.parse(load("car-tokyo-nagoya.json"), "Nagoya"))
@@ -52,11 +52,11 @@ local coarse = lod:get(line.level_for(1200))
 check("long simplified at zoom 7", #coarse < 400 and #coarse > 20, #coarse)
 check("simplified keeps ends", coarse[1] == long.line[1] and coarse[#coarse] == long.line[#long.line])
 local runs = line.chunks(long.line, 64)
-local n = 0
+local segments = 0
 for _, c in ipairs(runs) do
-    n = n + #c.pts - 1
+    segments = segments + #c.pts - 1
 end
-check("chunks cover the line", n == #long.line - 1, n)
+check("chunks cover the line", segments == #long.line - 1, segments)
 
 local car = assert(osrm.parse(load("car-tokyo-skytree.json"), "Tokyo Skytree"))
 check("ref separator", car.steps[2].text:find("1/20", 1, true) ~= nil, car.steps[2].text)
@@ -71,8 +71,8 @@ check(
     end)()
 )
 
-local none, why = osrm.parse(load("no-route.json"))
-check("no route", none == nil and why == "no route between these places", why)
+local none, no_route = osrm.parse(load("no-route.json"))
+check("no route", none == nil and no_route == "no route between these places", no_route)
 
 check(
     "distance format",
@@ -113,7 +113,7 @@ check(
         and places.station_name("Amsterdam Centraal") == "Amsterdam Centraal"
 )
 
-local function rows(slug)
+local function search(slug)
     local t = load("search/" .. slug .. ".json")
     local found = {}
     for _, c in ipairs(t.found or {}) do
@@ -143,7 +143,7 @@ local STATIONS = {
     ["amsterdam"] = { 4.9003, 52.3789 },
 }
 for slug, at in pairs(STATIONS) do
-    local out, found, all = rows(slug)
+    local out, _, all = search(slug)
     local first = out[1]
     local d = first and geo.distance(first, { lon = at[1], lat = at[2] })
     check(
@@ -161,7 +161,7 @@ end
 
 -- Ordinary places: the rows are the world search's, in its order.
 for _, slug in ipairs({ "skytree-en", "skytree-ja", "museum-ja", "museum-en", "town", "address-ja", "address-en" }) do
-    local out, found = rows(slug)
+    local out, found = search(slug)
     local same = #out == #found
     for i = 1, #out do
         same = same and out[i].name == found[i].name
@@ -204,26 +204,30 @@ local entry = require "plugin.directions.entry"
 local fmt = require "ttymap.fmt"
 check("box cols 240", entry.label_cols(240) == 139, entry.label_cols(240))
 check("box cols 80", entry.label_cols(80) == 32, entry.label_cols(80))
-local long = "東京駅(改札外), Marunouchi 1, Marunouchi, Chiyoda, Tokyo, 100-0005, Japan"
-local l32 = entry.label(long, 32)
+local address = "東京駅(改札外), Marunouchi 1, Marunouchi, Chiyoda, Tokyo, 100-0005, Japan"
+local l32 = entry.label(address, 32)
 check("label fits", fmt.width(l32) <= 32, l32)
 check("label keeps address", l32:find("Marunouchi 1", 1, true) ~= nil, l32)
-check("label drops postcode", not entry.label(long, 200):find("100-0005", 1, true), entry.label(long, 200))
+check("label drops postcode", not entry.label(address, 200):find("100-0005", 1, true), entry.label(address, 200))
 check(
     "label whole when room",
-    entry.label(long, 200) == "東京駅(改札外), Marunouchi 1, Marunouchi, Chiyoda, Tokyo, Japan",
-    entry.label(long, 200)
+    entry.label(address, 200) == "東京駅(改札外), Marunouchi 1, Marunouchi, Chiyoda, Tokyo, Japan",
+    entry.label(address, 200)
 )
-local it = entry.item(
-    { name = long, lon = 139.767, lat = 35.681, kind = "footway" },
+local footway = entry.item(
+    { name = address, lon = 139.767, lat = 35.681, kind = "footway" },
     80,
     { lon = 139.767, lat = 35.681 }
 )
-check("row fits with kind", fmt.width(it.label) + 2 + fmt.width(it.kind) <= 32 and it.kind == "footway", it.label)
+check(
+    "row fits with kind",
+    fmt.width(footway.label) + 2 + fmt.width(footway.kind) <= 32 and footway.kind == "footway",
+    footway.label
+)
 check("narrow", #entry.narrow({ { name = "Yurakucho" }, { name = "Tokyo" } }, "YURA") == 1)
 
 do
-    local out, found, all = rows("tokyo-ja")
+    local out, _, all = search("tokyo-ja")
     local stations, rest = entry.split(out, all, { { name = "東京駅", kind = "entrance" } })
     check("split stations only", #stations > 0 and (function()
         for _, c in ipairs(stations) do
@@ -247,7 +251,7 @@ do
     check("split first is the station", stations[1].short == "Tōkyō Station", stations[1].short)
 end
 do
-    local out = rows("museum-en")
+    local out = search("museum-en")
     check("no split without a station", entry.split(out, nil, {}) == nil)
 end
 
@@ -372,8 +376,8 @@ do
         drawn = {}
         tick(frame, 0)
         local cells = {}
-        for _, d in ipairs(drawn) do
-            if d.solid and d.t:match("^ +$") then cells[#cells + 1] = d end
+        for _, cell in ipairs(drawn) do
+            if cell.solid and cell.t:match("^ +$") then cells[#cells + 1] = cell end
         end
         return cells
     end
@@ -388,9 +392,9 @@ do
             ["40,13"] = true,
         }
         local n = 0
-        for _, d in ipairs(cells) do
-            for i = 0, #d.t - 1 do
-                if not want[(d.c + i) .. "," .. d.r] then return false end
+        for _, cell in ipairs(cells) do
+            for i = 0, #cell.t - 1 do
+                if not want[(cell.c + i) .. "," .. cell.r] then return false end
                 n = n + 1
             end
         end
@@ -494,7 +498,6 @@ local function text(item)
     end
     return table.concat(t)
 end
-local fmt = require "ttymap.fmt"
 local function fits(items, width, rows)
     if #items > rows then return false, #items end
     for _, it in ipairs(items) do
@@ -783,8 +786,8 @@ do
         "a named train has a fare",
         motis.paid({ legs = { { mode = "REGIONAL_RAIL", routeShortName = "サンダーバード4号" } } })
     )
-    local late = load("motis-tokyo-late.json").itineraries[1]
-    check("Keio's limited express has none", not motis.paid(late))
+    local night = load("motis-tokyo-late.json").itineraries[1]
+    check("Keio's limited express has none", not motis.paid(night))
     local order = motis.order({
         {
             startTime = "2027-01-07T00:00:00Z",

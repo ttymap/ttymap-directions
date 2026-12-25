@@ -97,7 +97,7 @@ local function clear_route()
     if stop_flight then stop_flight() end
 end
 
-local function show(r, dest_name)
+local function show(r)
     route = r
     route.lod = line.levels(r.line)
     route.box = line.box(r.line)
@@ -168,7 +168,7 @@ local function request()
     end
     if hit then
         if hit.route then
-            show(hit.route, b.name)
+            show(hit.route)
         else
             fail(hit.err)
         end
@@ -223,7 +223,7 @@ local function drain_route()
     local keep = transit(url) and function(u, v) journeys[u] = v end or remember
     if r then
         keep(url, { route = r })
-        show(r, dest)
+        show(r)
     elseif transit(url) and why == "no train or bus journey found" then
         keep(url, { err = "No train or bus journey found between these places." })
         fail("No train or bus journey found between these places.")
@@ -909,7 +909,7 @@ open_window = function()
     -- A ttymap before window sizes knows no `width` or `height`.
     local err = not ok and tostring(w) or ""
     if err:find('unknown field "height"', 1, true) or err:find('unknown field "width"', 1, true) then
-        ok, w = true, ttymap.window.open(spec)
+        w = ttymap.window.open(spec)
     elseif not ok then
         error(w, 0)
     end
